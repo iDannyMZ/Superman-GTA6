@@ -70,3 +70,4 @@ Delete these from your `VODKA` folder:
 Made by DannyMZ.
 
 This is an unofficial fan-made mod. It is not affiliated with Rockstar Games, Take-Two or DC.
+portwatch-verify-aqmgq0p8hnat
