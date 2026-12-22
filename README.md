@@ -17,7 +17,7 @@ A Superman mod for Grand Theft Auto VI. Single player only.
 
 Install these first and make sure they work. They are not included.
 
-- [VISE](https://github.com/letilav0/VISE/releases) 0.9.7 or newer
+- [VISE](https://github.com/letilav0/VISE/releases) 0.9.1 or newer. 0.9.7 is best: Windows Defender can stop a file of older ones (`vise-luau.asi`)
 - [ViceHook](https://github.com/0x000NULL/vicehook) (the mod was made with 0.28.1)
 
 ## Install
@@ -27,6 +27,10 @@ Install these first and make sure they work. They are not included.
 3. Download the zip from [Releases](https://github.com/iDannyMZ/Superman-GTA6/releases/latest) and unpack it.
 4. Copy its two folders, `packages` and `mods`, into the `VODKA` folder inside your game folder. Say yes when Windows asks to merge folders.
 5. Start the game. The menu opens by itself. Choose **Powers** to become Superman.
+
+**Using larp-more-better (0.8.1)?** Use its `bin` folder (the one with `larp.exe`) instead of the `VODKA` folder. This has not been tried in the game yet, so please report how it goes.
+
+**Is your `ViceHook.dll` in another mods folder?** Then move `scripts\superman_pose` and the three `.asi` files of `mods` to that folder. `packages` and `mods\stream` stay where they are. Do not keep two copies.
 
 ## Keys
 
