@@ -18,7 +18,7 @@ A Superman mod for Grand Theft Auto VI. Single player only.
 Install these first and make sure they work. They are not included.
 
 - [VISE](https://github.com/letilav0/VISE/releases) 0.9.1 or newer. 0.9.7 is best: Windows Defender can stop a file of older ones (`vise-luau.asi`)
-- [ViceHook](https://github.com/0x000NULL/vicehook) (the mod was made with 0.28.1)
+- [ViceHook](https://github.com/0x000NULL/vicehook) (the mod was made with 0.28.1), its own download, with `ViceLua.asi` or `ViceMenu.asi`. The `ViceHook.dll` that comes with VISE is not enough
 
 ## Install
 
