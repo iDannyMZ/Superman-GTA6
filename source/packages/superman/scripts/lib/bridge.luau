@@ -3,7 +3,7 @@ local Bridge = {}
 local NAMES = {"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez", "sm_er", "sm_ed",
 	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key", "sm_fov",
 	"sm_gore", "sm_cut", "sm_cutn", "sm_cutr",
-	"sm_ok", "sm_cn", "sm_cv", "sm_ck", "sm_gn", "sm_gv", "sm_gk",
+	"sm_ok", "sm_cn", "sm_cv", "sm_ck", "sm_gn", "sm_gv", "sm_gk", "sm_vw",
 	}
 for i = 1, 12 do table.insert(NAMES, "sm_m" .. i) end
 Bridge.VERSION = 2

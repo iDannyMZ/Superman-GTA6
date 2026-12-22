@@ -9,7 +9,7 @@ local KEY = {}
 for _, n in ipairs({"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez",
 	"sm_er", "sm_ed", "sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key"}) do KEY[n] = h32(n) end
 for i = 1, 12 do KEY["sm_m" .. i] = h32("sm_m" .. i) end
-KEY.sm_ok = h32("sm_ok")
+KEY.sm_ok, KEY.sm_vw = h32("sm_ok"), h32("sm_vw")
 local B = {POWERS = 1, FLYING = 2, HEAT = 4, EYES = 8, CHARGE = 64, HUD = 128, BIG = 256,
 	AIM = 512, HAND = 1024, LOCK = 2048, HAIR = 65536, LOOK = 131072, FREE = 262144, CHEST = 524288, LEFT = 1048576}
 local MODES = {[0] = "GROUND", "HOVER", "FLY", "FAST", "HYPER", "DIVE"}
@@ -374,6 +374,7 @@ vh.on_frame(function()
 	local now = vh.ticks()
 	if p ~= ped_now then ped_now, turned, posed, last_ev = p, {}, nil, nil end
 	local f = get(p, "sm_flags")
+	pcall(N, "DECORATOR::DECOR_SET_INT", p, KEY.sm_vw, floor(now) // 250 % 1000000 + 1)
 	local ver = get(p, "sm_ver")
 	if ver ~= ver_was then ver_was, ver_at = ver, now end
 	if ver >= 100 and now - ver_at > 1500 then f = 0 end
