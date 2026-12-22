@@ -67,8 +67,6 @@ Delete these from your `VODKA` folder:
 - `mods\superman_guard.asi`
 - `mods\superman_settings.ini`
 
-## Credits
-
-Made by DannyMZ. Based on JulioNIB's Superman mod for GTA V.
+Made by DannyMZ.
 
 This is an unofficial fan-made mod. It is not affiliated with Rockstar Games, Take-Two or DC.
