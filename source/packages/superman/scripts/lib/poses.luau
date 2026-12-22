@@ -1,0 +1,137 @@
+--!nocheck
+local Poses = {}
+local BONES = {
+	"skel_spine0", "skel_spine2", "skel_spine3", "skel_neck_1", "skel_head",
+	"skel_r_clavicle", "skel_r_upperarm", "skel_r_forearm", "skel_r_hand",
+	"skel_l_clavicle", "skel_l_upperarm", "skel_l_forearm", "skel_l_hand",
+	"skel_r_thigh", "skel_r_calf", "skel_r_foot", "skel_l_thigh", "skel_l_calf", "skel_l_foot",
+}
+local function own(name) return {"superman_" .. name, "superman_" .. name} end
+local LOOP = 0.96
+local STATES = {
+	hover = {clip = own("hover"), rate = LOOP, blend_in = 0.35, blend_out = 0.35, bones = {}},
+	move = {clip = own("hover"), rate = LOOP, blend_in = 0.35, blend_out = 0.35, bones = {}},
+	launch = {clip = own("launch"), once = true, blend_in = 0.10, blend_out = 0.12, bones = {}},
+	fast = {clip = own("fly"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
+	hyper = {clip = own("fly"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
+	dive = {clip = own("fly"), flat = true, rate = LOOP, blend_in = 0.25, blend_out = 0.12, bones = {}},
+	brake = {clip = own("brake"), once = true, blend_in = 0.12, blend_out = 0.35, bones = {}},
+	land = {clip = own("land"), once = true, blend_in = 0.08, blend_out = 0.30, bones = {}},
+	carry = {clip = own("hold"), rate = LOOP, blend_in = 0.2, bones = {}},
+	throw = {clip = own("throw"), once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
+	throw_foot = {clip = own("throw_foot"), once = true, bones = {}},
+	tackle = {clip = own("tackle"), flat = true, rate = LOOP, blend_in = 0.18, bones = {}},
+	drag = {clip = own("drag"), flat = true, once = true, blend_in = 0.15, bones = {}},
+	jab1 = {clip = own("jab1"), flat = true, once = true, blend_in = 0.08, blend_out = 0.15, bones = {}},
+	jab2 = {clip = own("jab2"), flat = true, once = true, blend_in = 0.08, blend_out = 0.15, bones = {}},
+	snap = {clip = own("snap"), once = true, blend_in = 0.15, blend_out = 0.3, bones = {}},
+	lift = {clip = own("lift"), rate = LOOP, blend_in = 0.25, bones = {}},
+}
+local JASON = "gameplay@melee@unarmed@chr_jason@"
+local ONCE = {
+	punch = {clip = {JASON .. "combat", "att_d3_punch_high_overhand_v1"}, ms = 380, bones = {}},
+}
+function Poses.flat(state)
+	local d = state and STATES[state]
+	return d ~= nil and d.flat == true
+end
+Poses.enabled = true
+local CLIP_S = 6.4667
+function Poses.add(name, looped, file, from)
+	STATES[name] = {clip = own(file or name), once = not looped, blend_in = 0.1, blend_out = 0.2, rate = looped and LOOP or nil, phase = from and from / CLIP_S, bones = {}}
+end
+Poses.STATES, Poses.ONCE, Poses.BONES = STATES, ONCE, BONES
+local function quat(r)
+	local hx, hy, hz = math.rad(r[1]) / 2, math.rad(r[2]) / 2, math.rad(r[3]) / 2
+	local cx, sx, cy, sy, cz, sz = math.cos(hx), math.sin(hx), math.cos(hy), math.sin(hy), math.cos(hz), math.sin(hz)
+	return {
+		x = sx * cy * cz - cx * sy * sz,
+		y = cx * sy * cz + sx * cy * sz,
+		z = cx * cy * sz - sx * sy * cz,
+		w = cx * cy * cz + sx * sy * sz,
+	}
+end
+local pose_api = vise.anim and vise.anim.pose
+local playing = nil
+local playing_out = 0.25
+local current = nil
+local look = {}
+local function turns(pid, bones, ttl)
+	if not (pose_api and pid) then return end
+	for b, r in pairs(bones) do
+		if r[1] ~= 0 or r[2] ~= 0 or r[3] ~= 0 then
+			pcall(pose_api.set, pid, b, {rot = quat(r), additive = true, weight = 1, ttl = ttl or 0})
+		end
+	end
+end
+local function stop_clip(h)
+	if playing and h then pcall(vise.anim.stop, h, playing[1], playing[2], playing_out) end
+	playing = nil
+end
+function Poses.apply(h, pid, state, blend, phase)
+	current, look = state, {at = look.at}
+	if pose_api and pid then pcall(pose_api.clear, pid) end
+	local d = state and STATES[state]
+	local want = d and d.clip
+	if not (want and playing and want[1] == playing[1] and want[2] == playing[2]) then
+		stop_clip(h)
+		if want and h then
+			local ok, r = pcall(vise.anim.play, h, want[1], want[2], {loop = not d.once, hold_last_frame = d.once,
+				blend_in = blend or d.blend_in or 0.25, blend_out = d.blend_out or 0.25, rate = d.rate, start_phase = phase or d.phase, auto_request = true,
+				ik_flags = vise.anim.ik_flags and vise.anim.ik_flags.DISABLE_LEG_IK or nil})
+			vise.log(string.format("superman: clip %s/%s -> %s %s", want[1], want[2], tostring(ok),
+				type(r) == "table" and tostring(r.status) or tostring(r)))
+			if ok and type(r) == "table" and r.status ~= "unavailable" then playing, playing_out = want, d.blend_out or 0.25 end
+		end
+	end
+	if d then turns(pid, d.bones, 0) end
+end
+function Poses.keep(h, t)
+	local d = current and STATES[current]
+	if not (playing and d and not d.once) or t - (look.at or -1) < 0.1 then return end
+	look.at, look.from = t, look.from or t
+	local ok, on = pcall(vise.anim.is_playing, h, playing[1], playing[2])
+	if not ok then return end
+	if on then
+		local got, now = pcall(vise.native.call, "ENTITY::GET_ENTITY_ANIM_CURRENT_TIME", "h,u32,u32->f32", h,
+			vise.joaat(playing[1]), vise.joaat(playing[2]))
+		if not got or now ~= look.phase then look.moved, look.phase, look.still = look.seen and got, got and now or nil, t end
+		look.seen = true
+		if not look.moved or t - look.still < 1 then return end
+	elseif not look.seen and (t - look.from < 1 or (look.tries or 0) >= 3) then return end
+	vise.log(string.format("superman: the game %s %s: started again", on and "froze" or "dropped", playing[2]))
+	local tries, phase = look.seen and 0 or (look.tries or 0) + 1, look.phase
+	playing = nil
+	Poses.apply(h, nil, current, nil, phase and phase > 0 and phase < 1 and phase or nil)
+	look.tries = tries
+end
+function Poses.preload()
+	local seen = {}
+	for _, t in ipairs({STATES, ONCE}) do
+		for _, d in pairs(t) do
+			if d.clip and not seen[d.clip[1]] then
+				seen[d.clip[1]] = true
+				pcall(vise.anim.request_dict, d.clip[1])
+			end
+		end
+	end
+end
+function Poses.refresh(h)
+	local d = current and STATES[current]
+	if not (d and d.clip and h and Poses.enabled) or d.once then return end
+	local ok, loaded = pcall(vise.anim.has_dict_loaded, d.clip[1])
+	if ok and loaded == false then pcall(vise.anim.request_dict, d.clip[1]) return end
+	pcall(vise.anim.play, h, d.clip[1], d.clip[2], {loop = true, blend_in = 0, blend_out = 0.25, start_phase = d.phase or 0.3,
+		auto_request = true})
+end
+function Poses.play_once(h, name)
+	local d = ONCE[name]
+	if not d then return end
+	if d.clip and h then
+		pcall(vise.anim.play, h, d.clip[1], d.clip[2], {blend_in = 0.1, blend_out = 0.2, upper_body = true,
+			secondary = true, auto_request = true})
+	end
+	local b = buffer.fromstring(h)
+	turns(string.format("0x%08x%08x", buffer.readu32(b, 4), buffer.readu32(b, 0)), d.bones, d.ms)
+end
+return Poses

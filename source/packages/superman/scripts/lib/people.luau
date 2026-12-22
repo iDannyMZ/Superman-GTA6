@@ -1,0 +1,124 @@
+--!nocheck
+local People = {list = {}, fn = nil, n = 0}
+local STEP, SIDE, PER_TICK = 11, 9, 8
+local CLOSE, FAR = 110, 520
+local NEAR = {{3.5, 0}, {-3.5, 0}, {0, 3.5}, {0, -3.5}}
+local ALONG = {60, 80, 105, 135, 170, 210, 255, 300, 380, 480}
+local n, m, bodies = 0, 0, false
+local function dist(a, b) return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2) end
+local function keep(e, at, now, car, dead) People.list[e] = {at = at, check = now + 0.4, seen = now, car = car, dead = dead} end
+local function add_car(c, now)
+	local v = c and People.list[c]
+	if v then v.seen = now return end
+	local at = c and People.fn.coords(c)
+	if at then keep(c, at, now, true, not People.fn.alive(c, true)) end
+end
+function People.add(e, now, p)
+	local f = People.fn
+	local v = e and People.list[e]
+	if v then v.seen = now return end
+	if not e then return end
+	p = f.coords(e) or p
+	if not p then return end
+	local alive = f.alive(e)
+	if alive or (f.dead and f.dead(e)) then keep(e, p, now, nil, not alive)
+	elseif f.ride then add_car(f.ride(e), now) end
+end
+local function ask(p, r, now) People.add(People.fn.find(p, r, bodies), now, p) end
+function People.tick(me, dir, now, cp)
+	local f = People.fn
+	for _ = 1, PER_TICK do
+		n = n % (SIDE * SIDE + #NEAR) + 1
+		if n == 1 then bodies = not bodies end
+		local near = NEAR[n - SIDE * SIDE]
+		local x, y
+		if near then x, y = me[1] + near[1], me[2] + near[2]
+		else
+			local half = (SIDE - 1) / 2
+			x = me[1] + dir[1] * 25 + ((n - 1) % SIDE - half) * STEP
+			y = me[2] + dir[2] * 25 + ((n - 1) // SIDE - half) * STEP
+		end
+		local z = (f.ground({x, y, me[3]}) or f.ground({x, y, me[3] + 12}) or me[3] - 1) + 1
+		ask({x, y, z}, near and 2.7 or STEP * 0.75, now)
+	end
+	local from = cp or me
+	for _ = 1, 2 do
+		m = m % #ALONG + 1
+		local d = ALONG[m]
+		ask({from[1] + dir[1] * d, from[2] + dir[2] * d, from[3] + dir[3] * d}, d * 0.1, now)
+	end
+	for _, c in ipairs(f.cars and f.cars(now) or {}) do add_car(c, now) end
+	for _, e in ipairs(f.peds and f.peds(now) or {}) do People.add(e, now) end
+	local full = People.n > 150
+	People.n = 0
+	for e, v in pairs(People.list) do
+		People.n += 1
+		if now >= (v.move or 0) then
+			v.at = f.coords(e)
+			local d = v.at and dist(v.at, me)
+			v.move = d and (d > CLOSE and now + 0.25 or d > 40 and not v.car and now + 0.1) or 0
+			if not d or d > FAR or (d > CLOSE and (full or now - v.seen > 5)) then People.list[e] = nil
+			elseif now >= v.check then
+				v.check = now + (d > CLOSE and 1.2 or 0.4)
+				v.dead = not f.alive(e, v.car)
+				if v.dead and not v.car and not (f.dead and f.dead(e)) then People.list[e] = nil end
+			end
+		end
+	end
+end
+function People.look(cp, dir, me, cone, range, except, cars, seen)
+	local best, score
+	local past = dist(cp, me) * 0.5
+	for e, v in pairs(People.list) do
+		local p = {v.at[1] - cp[1], v.at[2] - cp[2], v.at[3] + 0.3 - cp[3]}
+		local t = p[1] * dir[1] + p[2] * dir[2] + p[3] * dir[3]
+		local d = dist(v.at, me)
+		if e ~= except and (cars or not (v.car or v.dead)) and t > past and d <= range then
+			local off = math.sqrt(math.max(0, p[1] ^ 2 + p[2] ^ 2 + p[3] ^ 2 - t * t))
+			local s = math.max(0, off - (v.car and 1.5 or 0.45)) / t + off / t * 0.3 + math.log(math.max(d, 2)) * 0.03 + (v.car and 0.03 or 0) + (v.dead and 0.02 or 0)
+			if (off < (v.car and 2.2 or 0.9) or off / t < cone * math.min(1, 100 / t)) and (not best or s < score) and (not seen or seen(e)) then best, score = e, s end
+		end
+	end
+	return best
+end
+local BODY, LYING, CAR = {-0.7, -0.25, 0.2, 0.7}, {0}, {0.3}
+function People.hit(cp, dir, me, range)
+	local best, at
+	local past = dist(cp, me) - 0.5
+	for e, v in pairs(People.list) do
+		for _, up in ipairs(v.car and CAR or v.dead and LYING or BODY) do
+			local x, y, z = v.at[1] - cp[1], v.at[2] - cp[2], v.at[3] + up - cp[3]
+			local t = x * dir[1] + y * dir[2] + z * dir[3]
+			if t > past and t <= range and (not at or t < at)
+				and math.sqrt(math.max(0, x * x + y * y + z * z - t * t)) < math.max(v.car and 2.2 or v.dead and 0.9 or 0.45, t * 0.005) then
+				best, at = e, t
+			end
+		end
+	end
+	return best, at
+end
+function People.car(p, r)
+	local best, d
+	for e, v in pairs(People.list) do
+		local l = v.car and dist(v.at, p)
+		if l and l <= r and (not best or l < d) then best, d = e, l end
+	end
+	return best
+end
+function People.body(me, range)
+	local best, d
+	for e, v in pairs(People.list) do
+		local l = v.dead and not v.car and math.abs(v.at[3] - me[3]) < 2.5 and math.sqrt((v.at[1] - me[1]) ^ 2 + (v.at[2] - me[2]) ^ 2)
+		if l and l <= range and (not best or l < d) then best, d = e, l end
+	end
+	return best
+end
+function People.nearest(me, range)
+	local best, d
+	for e, v in pairs(People.list) do
+		local l = dist(v.at, me)
+		if not (v.car or v.dead) and l <= range and (not best or l < d) then best, d = e, l end
+	end
+	return best
+end
+return People
