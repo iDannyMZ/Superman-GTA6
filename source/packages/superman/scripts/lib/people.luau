@@ -66,19 +66,58 @@ function People.tick(me, dir, now, cp)
 		end
 	end
 end
-function People.look(cp, dir, me, cone, range, except, cars, seen)
+function People.scare(me, r, told, on, most)
+	for e, v in pairs(People.list) do
+		if most <= 0 then return end
+		if not told[e] and not v.dead and v.at and dist(v.at, me) < r then
+			most -= 1
+			local who = e
+			if v.car then who = People.fn.driver(e) end
+			local done
+			if who then done = v.car and on.drive(who, e) or not v.car and on.walk(e) else done = true end
+			if done then told[e] = true end
+		end
+	end
+end
+function People.died(me, r)
+	local any = false
+	for _, v in pairs(People.list) do
+		if v.car then continue end
+		if v.dead and v.lived and v.at and dist(v.at, me) < r then any = true end
+		v.lived = not v.dead
+	end
+	return any
+end
+function People.witness(me, r, ok)
+	local best, far
+	for e, v in pairs(People.list) do
+		local d = not v.car and not v.dead and v.at and dist(v.at, me)
+		if d and d < r and d > (far or 0) and ok(e) then best, far = e, d end
+	end
+	return best
+end
+local kept
+function People.look(cp, dir, me, cone, range, except, cars, seen, how)
 	local best, score
+	local who, by, alive, on = nil, nil, nil, nil
+	if how then who, by, alive, on = how.who, how.by, how.alive, how.on end
+	if on == nil then on = kept end
 	local past = dist(cp, me) * 0.5
 	for e, v in pairs(People.list) do
 		local p = {v.at[1] - cp[1], v.at[2] - cp[2], v.at[3] + 0.3 - cp[3]}
 		local t = p[1] * dir[1] + p[2] * dir[2] + p[3] * dir[3]
 		local d = dist(v.at, me)
-		if e ~= except and (cars or not (v.car or v.dead)) and t > past and d <= range then
+		if e ~= except and e ~= People.held and (cars or not (v.car or v.dead)) and t > past and d <= range
+			and not (who == 2 and v.car or who == 3 and not v.car or alive and v.dead) then
 			local off = math.sqrt(math.max(0, p[1] ^ 2 + p[2] ^ 2 + p[3] ^ 2 - t * t))
-			local s = math.max(0, off - (v.car and 1.5 or 0.45)) / t + off / t * 0.3 + math.log(math.max(d, 2)) * 0.03 + (v.car and 0.03 or 0) + (v.dead and 0.02 or 0)
-			if (off < (v.car and 2.2 or 0.9) or off / t < cone * math.min(1, 100 / t)) and (not best or s < score) and (not seen or seen(e)) then best, score = e, s end
+			local s = by == 3 and math.log(math.max(d, 1)) * 0.2 or math.max(0, off - (v.car and 1.5 or 0.45)) / t + off / t * 0.3 + (by == 2 and 0 or math.log(math.max(d, 2)) * 0.03)
+			s += (v.car and 0.03 or 0) + (v.dead and 0.02 or 0)
+			local stay = e == on and how
+			if e == on then s -= how and 0.035 or 0.02 end
+			if (off < (v.car and 2.2 or 0.9) or off / t < (stay and math.max(cone, 0.1) or cone) * math.min(1, 100 / t)) and (not best or s < score) and (not seen or seen(e)) then best, score = e, s end
 		end
 	end
+	if not how or how.on == nil then kept = best end
 	return best
 end
 local BODY, LYING, CAR = {-0.7, -0.25, 0.2, 0.7}, {0}, {0.3}
@@ -89,7 +128,7 @@ function People.hit(cp, dir, me, range)
 		for _, up in ipairs(v.car and CAR or v.dead and LYING or BODY) do
 			local x, y, z = v.at[1] - cp[1], v.at[2] - cp[2], v.at[3] + up - cp[3]
 			local t = x * dir[1] + y * dir[2] + z * dir[3]
-			if t > past and t <= range and (not at or t < at)
+			if e ~= People.held and t > past and t <= range and (not at or t < at)
 				and math.sqrt(math.max(0, x * x + y * y + z * z - t * t)) < math.max(v.car and 2.2 or v.dead and 0.9 or 0.45, t * 0.005) then
 				best, at = e, t
 			end
@@ -120,5 +159,15 @@ function People.nearest(me, range)
 		if not (v.car or v.dead) and l <= range and (not best or l < d) then best, d = e, l end
 	end
 	return best
+end
+function People.around(p, r, n)
+	local l = {}
+	for e, v in pairs(People.list) do
+		local d = v.at and e ~= People.held and math.sqrt((v.at[1] - p[1]) ^ 2 + (v.at[2] - p[2]) ^ 2 + (v.at[3] - p[3]) ^ 2)
+		if d and d <= r then table.insert(l, {e = e, at = v.at, car = v.car, d = d}) end
+	end
+	table.sort(l, function(a, b) return a.d < b.d end)
+	for i = #l, n + 1, -1 do l[i] = nil end
+	return l
 end
 return People

@@ -1,17 +1,18 @@
 --!nocheck
 local Trail = {lines = {}}
-local GAP = 0.8
+local GAP, CAR_GAP = 0.35, 0.8
 local BURN = 14
 local REACH, SIDE = 16.5, 1.0
 local SOFT, HARD, ROOM = 50, 70, 100
 local CATCH, DYING = 4, 6.5
-local TIPS, TIP_T, TIP_GAP = 24, 2.5, 0.3
+local TIPS, TIP_T = 75, 2.5
 local ON_CAR, ON_CARS = 8, 24
 local PTS, WORK = 24, 24
 local fresh, first, last, cur, prev, clock = {}, 1, nil, nil, nil, 0
 local tips, leaving, dying = {}, {}, {}
 local cars, on_cars = {}, 0
-local eye, turn, tip_t, join_t, full_t = nil, 0, -9, -9, -9
+local eye, turn, join_t, full_t = nil, 0, -9, -9
+local way, walked, pace = 0, 0, 0
 local bodies, BODY = {}, 12
 Trail.stats = {starts = 0, joins = 0, forced = 0, refused = 0}
 local function dist(a, b) return math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2) end
@@ -64,10 +65,11 @@ local function set(L)
 	local p = {a[1] - dx * back, a[2] - dy * back, a[3] - dz * back}
 	local ry, rz = -math.atan2(dz, math.sqrt(dx * dx + dy * dy)), math.atan2(dy, dx)
 	if L.id then Trail.fx.line_set(L.id, p, ry, rz, s, spread)
-	elseif clock - full_t > 0.3 and used() <= ROOM + 10 then
+	elseif clock - full_t > 0.3 and clock >= (L.wait or 0) and used() <= ROOM + 10 then
 		L.id = Trail.fx.line_at(p, ry, rz, s, spread)
 		if L.id then Trail.stats.starts += 1 else
-			full_t = clock Trail.stats.refused += 1
+			if used() > 40 then full_t = clock else L.wait = clock + 0.3 end
+			Trail.stats.refused += 1
 			if Trail.stats.refused == 1 then vise.log("superman: no line of fire at " .. used() .. " effects, " .. #Trail.lines .. " lines") end
 		end
 	end
@@ -116,9 +118,23 @@ local function price(A, B)
 	local d = eye and math.min(dist(eye, A.a), dist(eye, A.b), dist(eye, B.a), dist(eye, B.b)) or 0
 	return (math.max(0, extra) + 5 * (s - math.max(A.s, B.s)) + 20 * math.max(0, s - 1.5 - d / 50) ^ 2 + math.abs(A.dies - B.dies) * 0.2) / (15 + d)
 end
+local function tip(p, size, n, walk, dies)
+	way += walk
+	local room = math.clamp(90 - #Trail.lines - #leaving - on_cars, 10, TIPS)
+	local load = (#tips + #dying) / room
+	local wide = math.max(1, pace * math.min(3.2 / math.max(1, room - #tips - #dying), 2.8 * (TIP_T + 3) / room) / (GAP * size))
+	if way < GAP * size * wide * (0.65 + 0.3 * math.random()) then return end
+	for _, f in ipairs(tips) do if dist(f.p, p) < 0.6 * GAP * size then way = 0 return end end
+	for _ = 1, 2 do if load > 0.5 and tips[1] and clock - tips[1].born > TIP_T then stop(tips[1].id, 3) table.remove(tips, 1) end end
+	if load >= 1.05 or used() >= ROOM then return end
+	local at = n and p or {p[1] + (math.random() - 0.5) * 0.15 * size, p[2] + (math.random() - 0.5) * 0.15 * size, p[3]}
+	local s = math.min(1.5, size * (0.65 + 0.25 * math.random()) * math.min(1.2, wide))
+	local id = Trail.fx.loop_at("ent_core_amb", "ent_amb_fire_bonfire", at, s, nil, n and Trail.fx.stand(n))
+	if id then way = 0 table.insert(tips, {id = id, p = p, born = clock, t = dies}) end
+end
 local function spot(q)
 	local p, size = q.p, q.size
-	if q.new then cur, prev = nil, nil end
+	if q.new then cur, prev, way = nil, nil, math.huge end
 	local n = q.n
 	if not n then
 		local z = Trail.ground({p[1], p[2], p[3] + 1})
@@ -128,15 +144,7 @@ local function spot(q)
 	local lines, dies, s0 = Trail.lines, clock + vary(BURN), 0.5 * math.clamp(size, 1, 4)
 	local from = prev or p
 	prev = p
-	if clock - tip_t > TIP_GAP and used() < ROOM - 20 then
-		if #tips >= math.clamp(54 - #lines, 6, TIPS) and clock - tips[1].born > TIP_T then
-			stop(tips[1].id, 3) table.remove(tips, 1)
-		end
-		if #tips < math.clamp(54 - #lines, 6, TIPS) then
-			local id = Trail.fx.loop_at("ent_core_amb", "ent_amb_fire_bonfire", p, 0.8 * size, nil, n and Trail.fx.stand(n))
-			if id then tip_t = clock table.insert(tips, {id = id, born = clock, t = dies}) end
-		end
-	end
+	tip(p, size, n, dist(from, p), dies)
 	if cur and same(cur, n, p) then
 		local L = cur
 		local a, b = ends(L.a, L.b, p, p)
@@ -177,7 +185,7 @@ local function on_car(e, p, n)
 		local l = dist(f.off, o)
 		if l < d then near, d = f, l end
 	end
-	if d > GAP and #list < ON_CAR and on_cars < ON_CARS and used() < ROOM then
+	if d > CAR_GAP and #list < ON_CAR and on_cars < ON_CARS and used() < ROOM then
 		local m = n and Trail.offset(e, {p[1] + n[1], p[2] + n[2], p[3] + n[3]})
 		m = m and {m[1] - o[1], m[2] - o[2], m[3] - o[3]} or {0, 0, 1}
 		local id = Trail.fx.loop_on("ent_core_amb", "ent_amb_fire_bonfire", e, {o[1] + m[1] * 0.06, o[2] + m[2] * 0.06, o[3] + m[3] * 0.06}, 0.5, Trail.fx.stand(m))
@@ -214,6 +222,7 @@ function Trail.to(p, size, n, car)
 		table.insert(fresh, {p = q, size = size, n = n, mid = i < k, new = i == 1 and not on})
 	end
 	last = {p = p, n = n}
+	if on then walked += gap end
 end
 function Trail.body(e)
 	if bodies[e] then bodies[e].till = clock + BODY return end
@@ -233,6 +242,8 @@ local function bodies_tick()
 	end
 end
 function Trail.tick(now)
+	local dt = now - clock
+	if dt > 0 then pace += (walked / dt - pace) * math.min(1, dt * 4) walked = 0 end
 	clock = now
 	bodies_tick()
 	cars_tick()

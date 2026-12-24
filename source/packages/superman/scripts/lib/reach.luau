@@ -1,7 +1,7 @@
 --!nocheck
 local Reach = {dims = nil, cast = nil, ground = nil}
 local CLOSE, LAST = 15, 6
-local SLOW = 16
+local SLOW = 38
 local WIDE = 5.5
 local FIST = 0.2
 local CAR = {{-1, -2.4, -0.7}, {1, 2.4, 0.7}}
@@ -88,24 +88,41 @@ local function hull(e, at, from, up, floor)
 		local p = world(C.s, C.w, C.h)
 		if Reach.cast and (from[1] - p[1]) ^ 2 + (from[2] - p[2]) ^ 2 + (from[3] - p[3]) ^ 2 < 81 then
 			C.sure = true
+			local best, most
 			for _, k in ipairs(C.wide and {0.5, 0.35, 0.2, 0.05} or {1}) do
-				for _, z in ipairs(C.wide and {0, 0.6, -0.6} or {0, -0.3, -0.6}) do
+				for _, z in ipairs(C.wide and {0, 0.6, -0.6} or {0, -0.15, -0.3, -0.45, -0.6}) do
 					local s0, w0, s1, w1 = b[2] * k, C.side * min(b[1], 7), b[2] * k, 0
 					if not C.wide then s0, w0, s1 = mid + C.ns * (reach + 1.5), C.nw * (reach + 1.5), mid end
 					local q, _, who = Reach.cast(world(s0, w0, C.h + z), world(s1, w1, C.h + z))
 					if q and who == e then
 						local x, y = q[1] - at[1], q[2] - at[2]
 						local qs, qw = x * fx + y * fy, x * fy - y * fx
-						if not C.wide or abs(qw) < max(1.6, b[1] * 0.3) then
+						if not C.wide then
+							local out = (qs - mid) * C.ns + qw * C.nw
+							if not most or out > most + 0.3 then best, most = {qs, qw, C.h + z}, out end
+						elseif abs(qw) < max(1.6, b[1] * 0.3) then
 							C.s, C.w, C.h = qs, qw, C.h + z
 							return world(C.s, C.w, C.h), {fx * C.ns + fy * C.nw, fy * C.ns - fx * C.nw}
 						end
 					end
 				end
 			end
+			if best then C.s, C.w, C.h = best[1], best[2], best[3] end
 		end
 	end
 	return world(C.s, C.w, C.h), {fx * C.ns + fy * C.nw, fy * C.ns - fx * C.nw}
+end
+local BODY, BACK = 0.33, 1.2
+function Reach.clear(p, dir)
+	if not Reach.cast or C and (C.loose or C.wide) then return p end
+	local near = BACK + BODY
+	for _, z in ipairs({-0.6, -0.1, 0.35}) do
+		local a = {p[1] - dir[1] * BACK, p[2] - dir[2] * BACK, p[3] + z}
+		local q, n = Reach.cast(a, {p[1] + dir[1] * BODY, p[2] + dir[2] * BODY, p[3] + z})
+		if q and n and n[1] * dir[1] + n[2] * dir[2] < 0 then near = min(near, (q[1] - a[1]) * dir[1] + (q[2] - a[2]) * dir[2]) end
+	end
+	local k = max(near, 0) - BACK - BODY
+	return k < -0.01 and {p[1] + dir[1] * k, p[2] + dir[2] * k, p[3]} or p
 end
 local function ball(e, at, from)
 	local x, y = from[1] - at[1], from[2] - at[2]
@@ -153,12 +170,12 @@ function Reach.steer(G, pos, vel, dt, top)
 	local l, flat = sqrt(d[1] ^ 2 + d[2] ^ 2 + d[3] ^ 2), sqrt(d[1] ^ 2 + d[2] ^ 2)
 	if G.near == nil then G.near = l < CLOSE elseif G.near then G.near = l < CLOSE + 10 else G.near = l < LAST end
 	local wide = not G.to and C and C.wide
-	d[3] += G.near and not wide and clamp((flat - 3) * 0.3, 0, 2) or clamp((flat - (wide and 1.5 or 3)) * 0.45, 0, 4)
-	local speed = G.near and min(SLOW, l * 5) or min(top, 45 + l * 0.8, max(12, l * 4))
+	d[3] += G.low and 0 or G.near and not wide and clamp((flat - 3) * 0.3, 0, 2) or clamp((flat - (wide and 1.5 or 3)) * 0.45, 0, 4)
+	local speed = G.near and min(SLOW, l * 10) or min(top, 45 + l * 0.8, max(12, l * 4))
 	local n = sqrt(d[1] ^ 2 + d[2] ^ 2 + d[3] ^ 2)
 	local was, out = G.v or v, {}
 	local behind = (vel[1] - was[1]) ^ 2 + (vel[2] - was[2]) ^ 2 + (vel[3] - was[3]) ^ 2 > 900
-	local k = 1 - math.exp(-(G.near and behind and 20 or 10) * dt)
+	local k = 1 - math.exp(-(G.near and (behind and 30 or 22) or 10) * dt)
 	for i = 1, 3 do
 		local own = vel[i] - was[i]
 		out[i] = v[i] + own + ((n > 1e-6 and d[i] / n * speed or 0) - own) * k

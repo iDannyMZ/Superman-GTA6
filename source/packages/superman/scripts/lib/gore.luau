@@ -24,6 +24,7 @@ function Gore.setup(o)
 	local shell = o.careful("MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS", "v3,v3,i32,b,u32,h,b,f32,b->")
 	local real_gun = o.careful("WEAPON::IS_WEAPON_VALID", "u32->b")
 	local cut = {}
+	local taken = {}
 	local function gone(c, part)
 		if c[part] then return true end
 		for _, up in ipairs(ABOVE[part] or {}) do if c[up] then return true end end
@@ -94,7 +95,8 @@ function Gore.setup(o)
 	end
 	function Gore.sever(e, part, dir)
 		if e == o.me() or not exists(e) or not is_ped(e) or nat("PED::IS_PED_HUMAN", "h->b", e) ~= true then return false end
-		local c = cut[e] or {}
+		local c = cut[e]
+		if not c or o.now() > c.till then c = {till = o.now() + 12} end
 		if c.wait or gone(c, part) then return true, true end
 		if part == "head" and bit32.band(get(e, "sm_cutr"), 1) ~= 0 then return true, true end
 		if part == "head" or not ask(e, part, c) then
@@ -102,16 +104,25 @@ function Gore.setup(o)
 			for _, g in ipairs(part == "head" and HEAD_GUNS or PARTS[part][3] and {SHOTGUN} or {}) do if not gun and real_gun(g) == true then gun = g end end
 			if not gun or not may("sever", 1000) then return false end
 			vise.log(string.format("superman: sever %s with 0x%08X", part, gun))
-			if part == "head" then explode(e, gun) else shells(e, part, dir) end
+			if part == "head" then
+				explode(e, gun)
+				taken[e] = taken[e] or {}
+				taken[e].head = gun
+			else shells(e, part, dir) end
 			if o.failed["PED::EXPLODE_PED_HEAD"] or o.failed["MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS"] then return false end
 			vise.timer.after(300, function() if exists(e) then kill(e) end end)
+		elseif part ~= "half" then
+			taken[e] = taken[e] or {}
+			taken[e][part] = true
 		end
-		if not cut[e] then
-			cut[e] = c
-			vise.timer.after(12000, function() cut[e] = nil end)
-		end
+		cut[e] = c
 		c[part] = true
 		return true
+	end
+	function Gore.again(e)
+		local c = taken[e]
+		if not c or Gore.halved(e) then return end
+		for part, gun in pairs(c) do if part == "head" then explode(e, gun) else ask(e, part, {}) end end
 	end
 	function Gore.part_at(e, p, whole)
 		local at = head_at(e)

@@ -72,7 +72,7 @@ function Combat.impact(e, dir, strength, opts)
 	local car = is_veh(e)
 	local f = car and (opts.car_force or 600) or (opts.punch_force or 150)
 	local force = {dir[1] * f * strength, dir[2] * f * strength, dir[3] * f * strength + f * (car and 0.25 or 0.3) * strength}
-	if car or not is_ped(e) then push(e, force) else vise.timer.after(40, function() if exists(e) then push(e, force) end end) end
+	if car or not is_ped(e) then push(e, force) elseif opts.knock then opts.knock(e, dir, strength) else vise.timer.after(40, function() if exists(e) then push(e, force) end end) end
 	local heavy = opts.heavy or car or strength >= 1.5
 	local at = opts.at or coords(e)
 	if at and not is_ped(e) then

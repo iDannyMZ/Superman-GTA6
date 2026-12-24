@@ -1,6 +1,6 @@
 --!nocheck
 local HITS = 1 + 2 + 4 + 8 + 16 + 64
-return function(careful, valid)
+return function(careful, valid, through)
 	local start = careful("SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE", "v3,v3,i32,h,i32->i32")
 	local result = careful("SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->i32")
 	local hit, at, way, who = buffer.create(16), buffer.create(16), buffer.create(16), buffer.create(16)
@@ -22,7 +22,7 @@ return function(careful, valid)
 			local back = n[1] * d[1] + n[2] * d[2] + n[3] * d[3] > 0
 			if back then n = {-n[1], -n[2], -n[3]} end
 			if not valid(e) then e = nil end
-			if not (e and skip and (e == skip[1] or e == skip[2])) then return p, n, e, back end
+			if not (e and skip and (e == skip[1] or e == skip[2])) and not (e and through and through(e)) then return p, n, e, back end
 			a = {p[1] + d[1] / l * 0.4, p[2] + d[2] / l * 0.4, p[3] + d[3] / l * 0.4}
 			if (b[1] - a[1]) * d[1] + (b[2] - a[2]) * d[2] + (b[3] - a[3]) * d[3] <= 0 then return nil end
 		end

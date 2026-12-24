@@ -10,24 +10,27 @@ local GOLD, CREAM, WHITE, GREY, DIM = 0xFFCD54FF, 0xFFF0C4FF, 0xFFFFFFFF, 0xC9D3
 local BACK, EDGE, CAP, DARK = 0x0B1322F6, 0x44516EFF, 0x1D2940FF, 0x131B2DFF
 local PIC = {head = vh.texture("menu_head.png"), icons = vh.texture("menu_icons.png")}
 local ICONS = {"powers", "star", "plane", "shield", "camera", "keyboard", "globe", "eye", "person", "fist", "slider", "list",
-	"key", "play", "speaker", "aim", "gauge", "back"}
-local ICON = {p_abil = "star", p_flight = "plane", p_combat = "shield", p_screen = "camera", p_keys = "keyboard", p_heat = "eye",
-	invincible = "shield", destruction = "fist", speed = "plane", fast_speed = "gauge", hyper_speed = "gauge", up_speed = "plane", solid = "shield",
-	fov = "camera", crosshair = "aim", hud = "gauge", volume = "speaker", heat_mode = "eye", punch_force = "fist", car_force = "fist", throw_speed = "gauge",
-	toggle = "powers", num = "slider", choice = "list", key = "key", act = "play", page = "star"}
+	"key", "play", "speaker", "aim", "gauge", "back", "pad"}
+local ICON = {p_abil = "star", p_flight = "plane", p_combat = "shield", p_screen = "camera", p_keys = "keyboard", p_pad = "pad", p_heat = "eye",
+	invincible = "shield", super_hp = "shield", hp_bar = "shield", destruction = "fist", speed = "plane", fast_speed = "gauge", hyper_speed = "gauge", up_speed = "plane", super_speed = "gauge", run_speed = "gauge", solid = "shield",
+	fov = "camera", crosshair = "aim", hud = "gauge", units = "gauge", volume = "speaker", heat_mode = "eye", target_who = "aim", target_by = "aim", auto_lock = "aim", punch_force = "fist", car_force = "fist", throw_speed = "gauge",
+	toggle = "powers", num = "slider", choice = "list", key = "key", pad = "pad", act = "play", page = "star"}
 local AT = {}
 for i, n in ipairs(ICONS) do AT[n] = i - 1 end
 local closed_at, opened_at, last_key, bar_y = -1000, nil, nil, nil
+local unit = 1
+local pad_waits = false
 local function name(vk) return string.format("0x%02X", vk) end
 local KEYS = {[0x57] = true, [0x26] = true, [0x53] = true, [0x28] = true, [0x41] = true, [0x25] = true, [0x44] = true,
 	[0x27] = true, [0x0D] = false, [0x20] = false, [0x08] = false, [0x1B] = false}
 local PAD = {up = 0x26, down = 0x28, left = 0x25, right = 0x27, a = 0x0D, b = 0x08}
 local again, pad_was, mouse_was = {}, {}, {}
+local by_pad = false
 local MOUSE = {left = 1, right = 2, middle = 4}
 local function read_key(waiting, mkey, now)
 	local hit
 	if waiting then
-		for vk = 5, 254 do if vh.key_pressed(name(vk)) then hit = vk break end end
+		for vk = 5, 254 do if (vk < 0xC3 or vk > 0xDA) and vh.key_pressed(name(vk)) then hit = vk break end end
 	else
 		for vk, repeats in pairs(KEYS) do
 			if vh.key_pressed(name(vk)) then hit, again[vk] = vk, now + 400
@@ -42,11 +45,41 @@ local function read_key(waiting, mkey, now)
 		if mouse[b] and mouse_was[b] == false and (waiting or vk == mkey) then hit = vk end
 		mouse_was[b] = mouse[b] or false
 	end
+	if hit then by_pad = false end
 	local pad = vh.pad() or {}
 	for b, vk in pairs(PAD) do
-		if pad[b] and not pad_was[b] and (not waiting or b == "b") then hit = waiting and 0x1B or vk end
+		if pad[b] and not pad_was[b] and (not waiting or b == "b") then
+			if not hit and not vh.key_down(name(vk)) then by_pad = true end
+			hit = waiting and 0x1B or vk
+		end
 		pad_was[b] = pad[b]
 	end
+	return hit
+end
+local first, old, sent, since = nil, {}, false, 0
+local function read_pad(fresh, now)
+	if fresh then first, sent, since = nil, false, now end
+	local pad, mouse = vh.pad() or {}, vh.mouse() or {}
+	for b in pairs(PAD) do pad_was[b] = pad[b] end
+	if sent then return end
+	if first then since = now end
+	if vh.key_pressed(name(0x1B)) or now - since > 6000 then sent = true return 0 end
+	local typing = fresh or mouse.left or mouse.right or mouse.middle
+	for vk = 5, 254 do if (vk < 0xC3 or vk > 0xDA) and vh.key_down(name(vk)) then typing = true break end end
+	local hit
+	for i, b in ipairs(Def.PAD) do
+		local d = pad[b[2]]
+		if b.axis then d = (d or 0) > 0.5 end
+		if not d then
+			old[i] = nil
+			if first == i then hit, first = i, nil end
+		elseif typing then old[i] = true if first == i then first = nil end
+		elseif not old[i] and first ~= i then
+			if first then hit = first * 16 + i break end
+			first = i
+		end
+	end
+	if hit then sent = true end
 	return hit
 end
 local function box(x, y, w, h, from, to, r, line)
@@ -70,6 +103,14 @@ local function text(s, x, y, size, col, align, most, font)
 	if most and w > most then size = size * most / w end
 	vh.draw.text(s, (OX + x) * Z, (OY + y - size / 2) * U, size * U, col, align or 0, font or 0)
 end
+local function lines(s, x, y, size, col, most)
+	local cut
+	if wide(s, size) > most then
+		for at in s:gmatch("() ") do if not cut or wide(s:sub(1, at - 1), size) <= most then cut = at end end
+	end
+	if not cut then return text(s, x, y, size, col, 0, most) end
+	text(s:sub(1, cut - 1), x, y - 10, size, col, 0, most) text(s:sub(cut + 1), x, y + 10, size, col, 0, most)
+end
 local function spaced(s, x, y, size, col, gap)
 	for c in s:gmatch(".") do text(c, x, y, size, col) x = x + wide(c, size) + gap end
 end
@@ -79,9 +120,9 @@ local function icon(n, x, y, size, gold)
 	end
 end
 local function cap(s, x, y)
-	local w = s and wide(s, 15) + 12 or 22
+	local w = s and wide(s, 13) + 12 or 22
 	box(x, y - 10, w, 20, CAP, nil, 4) box(x, y - 10, w, 20, EDGE, nil, 4, 1)
-	if s then text(s, x + w / 2, y, 15, WHITE, 1) else icon("back", x + w / 2, y, 14) end
+	if s then text(s, x + w / 2, y, 13, WHITE, 1) else icon("back", x + w / 2, y, 14) end
 	return x + w
 end
 local function value(row, v, y, on, waiting)
@@ -94,7 +135,7 @@ local function value(row, v, y, on, waiting)
 		box(RIGHT - 118, y - 2, 80, 4, 0x36435EFF, nil, 2)
 		if k > 0.05 then box(RIGHT - 118, y - 2, 80 * k, 4, 0xC8303CFF, GOLD, 2) end
 		box(RIGHT - 118 + 80 * k - 5, y - 5, 10, 10, on and GOLD or GREY, nil, 5)
-		text(tostring(floor(v)), RIGHT, y, 19, col, 2)
+		text(tostring(floor(row.speed and v * Def.SPEED[unit] + 0.5 or v)), RIGHT, y, 19, col, 2, 32)
 	elseif kind == "choice" then
 		local s = row.options[v] or "?"
 		if on then text("\u{203A}", RIGHT, y - 1, 24, GOLD, 2) end
@@ -105,29 +146,43 @@ local function value(row, v, y, on, waiting)
 		local w = max(24, wide(s, 17) + 14)
 		box(RIGHT - w, y - 12, w, 24, on and 0x6B5426FF or CAP, nil, 5) box(RIGHT - w, y - 12, w, 24, on and GOLD or EDGE, nil, 5, 1)
 		text(s, RIGHT - w / 2, y, 17, col, 1)
+	elseif kind == "pad" then
+		local s = on and waiting and "press..." or Def.pad_name(v)
+		local w = max(24, min(130, wide(s, 16)) + 14)
+		box(RIGHT - w, y - 12, w, 24, on and 0x6B5426FF or CAP, nil, 5) box(RIGHT - w, y - 12, w, 24, on and GOLD or EDGE, nil, 5, 1)
+		text(s, RIGHT - w / 2, y, 16, v == 0 and not (on and waiting) and DIM or col, 1, 130)
 	elseif kind == "page" then text("\u{203A}", RIGHT, y - 1, 26, on and GOLD or DIM, 2) end
 end
-local ROOM_FOR = {num = 176, choice = 138, key = 190}
+local ROOM_FOR = {num = 176, choice = 138, key = 190, pad = 156}
 function M.draw(get, now, put)
 	local head = get("sm_menu")
 	if head % 2 == 0 then
 		opened_at, bar_y = nil, nil
-		if now - closed_at < 250 or last_key and vh.key_down(name(last_key)) then vh.block_input("keyboard") else last_key = nil end
+		local held = last_key and vh.key_down(name(last_key))
+		if last_key and not held then
+			local pad = vh.pad() or {}
+			for b, vk in pairs(PAD) do if pad[b] and vk == last_key then held = true end end
+		end
+		if now - closed_at < 250 or held then vh.block_input("keyboard") vh.block_input("pad") else last_key = nil end
 		return false
 	end
 	closed_at = now
 	vh.block_input("keyboard") vh.block_input("pad")
+	unit = head // 262144 % 2 + 1
 	local page, cur, waiting = head // 2 % 32, head // 64 % 1024, head // 65536 % 2 == 1
 	if waiting then vh.block_input("mouse") end
 	opened_at = opened_at or now
-	local k = read_key(waiting, get("sm_mkey"), now)
-	if k and now - opened_at > 100 then
-		last_key = k
-		put("sm_key", (get("sm_key") // 256 + 1) % 4194304 * 256 + k)
-	end
 	local top, def = get("sm_mtop"), Def.PAGES[page]
 	if not def then return true end
 	local rows = def.rows
+	local for_pad = waiting and rows[cur] and rows[cur][3] == "pad"
+	local k
+	if for_pad then k = read_pad(not pad_waits, now) else k = read_key(waiting, get("sm_mkey"), now) end
+	pad_waits = for_pad
+	if k and now - opened_at > 100 then
+		last_key = not for_pad and k or nil
+		put("sm_key", (get("sm_key") // 256 + 1) % 4194304 * 256 + k)
+	end
 	local sw, sh = vh.screen()
 	Z = U * (sw and sh and sw > 0 and sh > 0 and sh / sw or 0.5625)
 	local shown = min(Def.ROWS, #rows - top)
@@ -141,7 +196,7 @@ function M.draw(get, now, put)
 	text(Def.NAME, 80, 57, 43, CREAM, 0, nil, 1)
 	text("by " .. Def.AUTHOR, LEFT, 108, 17, 0xE6EAF4FF)
 	box(322, 95, 43, 26, 0xFFFFFF14, nil, 13) box(322, 95, 43, 26, 0xE8A0A0A0, nil, 13, 1)
-	text(Def.VERSION .. ".0", 343.5, 108, 16, CREAM, 1)
+	text("v" .. vh.mod.version:gsub("%.0$", ""), 343.5, 108, 16, CREAM, 1, 38)
 	for i, c in ipairs({GOLD, 0xC8283AFF, 0x2A4FA8FF}) do rect((i - 1) * 130, HEAD, 130, 3, c) end
 	spaced(def.title, LEFT, 169, 14.5, DIM, #def.title > 20 and 0.8 or 1.9)
 	text(cur .. " / " .. #rows, RIGHT + 3, 169, 15, GREY, 2)
@@ -164,13 +219,14 @@ function M.draw(get, now, put)
 	end
 	local row = rows[cur]
 	rect(LEFT, foot + 12, 340, 1, 0x44516EB0)
-	text(waiting and "Press the new key or mouse button." or row and (row.about or row[3] == "key" and "Enter, then the new key. A key in use is swapped.") or "",
-		LEFT, foot + 37, 17, DIM, 0, 340)
+	if for_pad then text("The same one again: none. Wait: it stays as it was.", LEFT, foot + 58, 14, DIM, 0, 340) end
+	lines(for_pad and "Press a button, or hold one and press another." or waiting and "Press the new key or mouse button." or row and (row.speed and row.about .. ", in " .. Def.UNITS[unit] or row.about or row[3] == "key" and "Enter, then the new key. A key in use is swapped." or row[3] == "pad" and "Enter or A, then the button. One in use is swapped.") or "",
+		LEFT, foot + (for_pad and 34 or 40), 16, GREY, 340)
 	local x, y = LEFT, foot + 81
-	for _, k in ipairs(waiting and {{"Esc", "Cancel"}} or {{"W S", "Move"}, {"A D", "Change"}, {"Enter", "Select"}, {false, "Back"}}) do
+	for _, k in ipairs(waiting and {{"Esc", "Cancel"}} or by_pad and {{"D-pad", "Move, change"}, {"A", "Select"}, {"B", page == 1 and "Close" or "Back"}} or {{"W S", "Move"}, {"A D", "Change"}, {"Enter", "Select"}, {false, page == 1 and "Close" or "Back"}}) do
 		x = cap(k[1], x, y) + 5
-		text(k[2], x, y, 16, GREY)
-		x = x + wide(k[2], 16) + 12
+		text(k[2], x, y, 14, GREY)
+		x = x + wide(k[2], 14) + 12
 	end
 	return true
 end

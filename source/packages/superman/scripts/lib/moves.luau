@@ -6,7 +6,7 @@ local Anchor = lib("anchor")
 local Poses = lib("poses")
 local Reach = lib("reach")
 local Moves = {now = nil, fx = nil, reach = Reach}
-local QUICK = 1.5
+local QUICK = 2.0
 local APPROACH, OUT = 0.15, 0.2
 local WAIT = 1.5
 local function nat(name, sig, ...)
@@ -53,10 +53,34 @@ local function punch(name, file, from, at, secs, arm, power, up)
 		{at, function(M) F().blow(M.target, {M.dir[1], M.dir[2], up}, power) end}}}
 end
 Moves.PUNCHES = {
-	punch("p_left", "s_heavy", 0.80, 0.38, 0.80, 0.95, 1.6, 0.1), punch("p_uppercut", "s_uppercut", 0.05, 0.22, 0.85, 0.50, 1.6, 1.0),
-	punch("p_cross", "s_jumppunch", 0.48, 0.30, 0.70, 0.85, 1.6, 0.1), punch("p_backfist", "s_backspin", 0.52, 0.39, 0.75, 0.70, 1.7, 0.15),
+	punch("p_left", "s_heavy", 0.92, 0.26, 0.68, 0.95, 1.6, 0), punch("p_uppercut", "s_uppercut", 0.05, 0.22, 0.85, 0.50, 1.6, 1.0),
+	punch("p_cross", "s_jumppunch", 0.56, 0.22, 0.62, 0.85, 1.6, 0), punch("p_backfist", "s_backspin", 0.66, 0.25, 0.61, 0.70, 1.7, 0),
 }
-Moves.CHARGE = {clip = "s_charge", path = Data.charge, secs = 99, marks = {}}
+Moves.CHARGE = {clip = "s_charge", path = {him = {{0, 0, 0}, {0, 0, -0.1}, {0, 0, -0.22}, {0, 0, -0.31}, {0, 0, -0.34}, {0, 0, -0.34}}}, secs = 99, marks = {}, tick = function(M, dt)
+	if M.t < 0.1 then return end
+	local feet = {}
+	for i, side in ipairs({"L", "R"}) do
+		for _, b in ipairs({{"_Toe0", 0.03}, {"_Foot", 0.09}}) do
+			local x, y, z = nat("PED::GET_PED_BONE_COORDS", "h,i32,v3->v3", M.ped, Carry.bone_tag("SKEL_" .. side .. b[1]), 0, 0, 0)
+			local g = x and (F().under or F().floor)({x, y, z}, M.ped)
+			local up = g and z - g - b[2]
+			if up and math.abs(up) < 1 and (not feet[i] or up < feet[i][3]) then feet[i] = {x, y, up} end
+		end
+	end
+	local l, r = feet[1], feet[2]
+	if not (l and r) then return end
+	local k = math.min(1, dt * 8)
+	M.lift = math.clamp((M.lift or 0) - math.min(l[3], r[3]) * k, -0.6, 0.6)
+	local x, y = l[1] - r[1], l[2] - r[2]
+	local side, ahead, d = x * math.cos(M.yaw) + y * math.sin(M.yaw), y * math.cos(M.yaw) - x * math.sin(M.yaw), x * x + y * y
+	if d > 0.02 then
+		local off = (l[3] - r[3]) / d * k
+		local lean = M.lean or {0, 0}
+		M.lean = {math.clamp(lean[1] - off * ahead, -0.3, 0.3), math.clamp(lean[2] + off * side, -0.3, 0.3)}
+	end
+end}
+local HANDS = {"SKEL_L_Hand", "SKEL_R_Hand"}
+for _, s in ipairs(Moves.PUNCHES) do s.limbs = HANDS end
 for _, s in ipairs(Moves.PUNCHES) do s.quick = true end
 Moves.SLAM = {clip = "slam", vic = "slammed", stay = true, tilt = -1 / 6, secs = 1.6, path = {vic = {{0, 0.86, -0.46}},
 	him = {{0, 0, 0}, {0, 0, -0.1}, {0, 0, -0.2}, {0, 0, -0.3}, {0, 0, -0.36}, {0, 0, -0.38}, {0, 0, -0.38}, {0, 0, -0.38}, {0, 0, -0.38}, {0, 0, -0.38},
@@ -99,32 +123,118 @@ local function finish()
 		Anchor.park(M.ped)
 		nat("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", M.ped, true, true, false)
 		nat("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", M.ped, false)
+		local g = M.ground and M.spec.limbs and F().stand(M.pos)
+		local z = g and g + M.from[3] - M.ground
+		if z and M.pos[3] < z - 0.1 then nat("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", M.ped, M.pos[1], M.pos[2], z, false, false, false, 0.0) end
 	end
 	if M.done then M.done(M) end
 end
 Moves.cancel = finish
 local TIP = {p_left = {-0.03, 0.12}, p_uppercut = {0.17, 0.84}, p_cross = {-0.20, 0.33}, p_backfist = {-0.43, 0.41},
 }
+local function body(e) if exists(e) and F().body then return F().body(e) end end
+local DOWN = math.rad(65)
+local function lies(e)
+	local at = exists(e) and F() and F().under and nat("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", e) ~= true and coords(e)
+	local g = at and F().under(at, e)
+	if not g then return end
+	local a, b = body(e)
+	if a then return math.max(a[3], b[3]) - g < 0.9 and mix(a, b, 0.5) or nil end
+	return at[3] - g < 0.55 and at or nil
+end
+local function downward(spec)
+	local tip, travel = TIP[spec.clip] or {0, 0.2}, along(spec.path.him, spec.lands)
+	local arm, up = (spec.arm or tip[3] or 1) - 0.1 + travel[2], tip[2] + travel[3]
+	return arm * math.cos(DOWN) + up * math.sin(DOWN), up * math.cos(DOWN) - arm * math.sin(DOWN)
+end
 function Moves.over(spec, e, place)
+	if spec.limbs and lies(e) then return select(2, downward(spec)) > -0.5 end
 	if not exists(e) or nat("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", e) ~= true then return false end
 	local up = (TIP[spec.clip] or {0, 0.2})[2] + along(spec.path.him, spec.lands)[3]
 	Reach.again()
 	local to, _, touch = Reach.place(e, place.pos, 1, up, place.flying)
-	return to ~= nil and (place.flying and to[3] or place.pos[3]) + up > touch[3] + 0.25
+	return to ~= nil and (place.flying and to[3] or place.pos[3]) + up > touch[3] + 0.6
+end
+local STEP, REACH, LATE = 1.0, 1.5, 0.3
+local function meet(M, to, t, dt)
+	local f, me
+	if M.spec.limbs and exists(M.target) and F().fist then f, me = F().fist(M) end
+	if not f then return to, true end
+	local out = turned(-M.yaw, {f[1] - me[1], f[2] - me[2], 0})[2]
+	if not M.low and out < 0.15 and (M.held or 0) < 0.3 then
+		M.held, M.t = (M.held or 0) + dt, M.spec.lands
+		return to, false
+	end
+	local car = nat("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", M.target) == true
+	local aim
+	if car then
+		aim = {M.side[1] - M.dir[1] * 0.1, M.side[2] - M.dir[2] * 0.1, math.abs(M.side[3] - f[3]) < 0.35 and f[3] or M.side[3]}
+	else
+		local a, b = body(M.target)
+		if not a then local at = coords(M.target) or M.at a, b = {at[1], at[2], at[3] - 0.1}, {at[1], at[2], at[3] + 0.6} end
+		local tall = b[3] - a[3]
+		aim = mix(a, b, tall > 0.2 and not M.low and math.clamp((f[3] - a[3]) / tall, 0, 1) or 0.5)
+		aim = M.low and plus(aim, {0, 0, 0.12}) or plus(aim, {M.dir[1] * -0.12, M.dir[2] * -0.12, 0})
+	end
+	local d = {aim[1] - f[1], aim[2] - f[2], aim[3] - f[3]}
+	local up = d[3]
+	if not M.flying and not M.low then d[3] = math.clamp(up, -0.4, 0.4) end
+	local l = math.sqrt(d[1] ^ 2 + d[2] ^ 2 + d[3] ^ 2)
+	local k, v = math.min(1, STEP / math.max(l, 1e-6)), M.vel or {0, 0, 0}
+	local want = {me[1] + d[1] * k + v[1] * dt, me[2] + d[2] * k + v[2] * dt, me[3] + d[3] * k + v[3] * dt}
+	local fix, was = {want[1] - to[1], want[2] - to[2], want[3] - to[3]}, M.fix or {0, 0, 0}
+	fix = plus(was, fix)
+	local far = math.sqrt(fix[1] ^ 2 + fix[2] ^ 2 + fix[3] ^ 2)
+	local got = F().walls and F().walls(M.pos, want) or want
+	if not M.low then got = Reach.clear(got, M.dir) end
+	local short = math.sqrt((got[1] - want[1]) ^ 2 + (got[2] - want[2]) ^ 2 + (got[3] - want[3]) ^ 2)
+	local free = short < 0.5 and not (F().between and F().between(me, aim, M.target))
+	want = got
+	fix = plus(was, {want[1] - to[1], want[2] - to[2], want[3] - to[3]})
+	if far <= REACH and free then
+		M.fix, to = fix, want
+		if k == 1 and math.abs(up - d[3]) < 0.25 then
+			M.hit = true
+			return to, true
+		end
+	end
+	if t < M.spec.lands + LATE then return to, false end
+	vise.log(string.format("superman: missed, %.2f m from them%s, his own place %.2f m off", l, free and "" or ", something between", far))
+	M.mark = #M.spec.marks + 1
+	return to, true
 end
 local function step_in(M, dt)
 	if not exists(M.target) then return end
 	M.vel = dt and Reach.velocity(M.target) or M.vel or {0, 0, 0}
 	local on = {M.vel[1] * (dt or 0), M.vel[2] * (dt or 0), M.vel[3] * (dt or 0)}
 	local travel, tip = along(M.spec.path.him, M.spec.lands), TIP[M.spec.clip] or {0, 0.2}
-	M.arm = M.spec.arm or tip[3] or 1.0
+	local car = nat("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", M.target) == true
+	M.arm = (M.spec.arm or tip[3] or 1.0) - (M.spec.limbs and not car and 0.1 or 0)
 	local to, yaw, touch = Reach.place(M.target, M.from, M.arm + travel[2], tip[2] + travel[3], M.flying)
 	if not to then return end
 	M.from = plus(M.from, on)
-	M.yaw, M.dir, M.touch = yaw, turned(yaw, {0, 1, 0}), plus(touch, on)
+	M.yaw, M.dir, M.touch, M.side = yaw, turned(yaw, {0, 1, 0}), plus(touch, on), touch
 	to = plus(plus(to, on), turned(yaw, {-tip[1], 0, 0}))
-	local car = nat("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", M.target) == true
-	M.base = {to[1], to[2], not car and M.level or M.flying and to[3] or M.from[3]}
+	local z = M.from[3]
+	if not M.flying and F().stand then
+		if M.ground == nil then M.ground = F().stand(M.from) or false end
+		local g = M.ground and F().stand({to[1], to[2], z})
+		if g and math.abs(g - M.ground) < 1.5 then z += g - M.ground end
+	end
+	M.base = {to[1], to[2], not car and M.level or M.flying and to[3] or z}
+	local a, b
+	if M.spec.limbs and not car then a, b = body(M.target) end
+	if a then
+		local h = math.clamp((b[3] - a[3] > 0.2 and (M.base[3] + tip[2] + travel[3] - a[3]) / (b[3] - a[3]) or 0.5), 0, 1)
+		local mid, at = mix(a, b, h), turned(yaw, {-tip[1], -(M.arm + travel[2]), 0})
+		M.base = {mid[1] + on[1] + at[1], mid[2] + on[2] + at[2], M.base[3]}
+	end
+	M.low = M.spec.limbs and lies(M.target) or nil
+	if M.low then
+		local ahead, up = downward(M.spec)
+		local d = turned(yaw, {-tip[1], -ahead, 0})
+		M.base = {M.low[1] + on[1] + d[1], M.low[2] + on[2] + d[2], M.low[3] + on[3] - up}
+	end
 	M.at = car and M.touch or coords(M.target) or M.at
 end
 local function begin(ped, spec, target, place, done)
@@ -190,27 +300,39 @@ function Moves.tick(dt)
 	end
 	if not exists(M.ped) or (M.e and not exists(M.e)) then M.e = nil return finish() end
 	local spec = M.spec
-	M.t += spec.quick and dt * QUICK or dt
+	local step = spec.quick and dt * QUICK or dt
+	local clock = M.t + step
+	local real = spec.quick and spec.lands and Poses.at(M.ped, spec.clip)
+	if real and real > 0 and real < clock + 0.1 then M.real = real clock = math.min(clock, real - step * 0.5)
+	elseif real and not M.real then M.late = (M.late or 0) + dt if M.late < 0.2 then clock = M.t end end
+	M.t = math.max(M.t, clock)
 	local t = math.max(0, M.t)
 	local left = spec.secs - t
 	local fade = math.clamp(left / OUT, 0, 1)
 	local p = spec.path and along(spec.path.him, t) or {0, 0, 0}
 	if spec.lands and (not M.landed or (M.ride and exists(M.target))) then
 		step_in(M, dt)
-		M.landed = M.landed or t >= spec.lands
 	elseif M.vel and M.flying then
 		local k = math.exp(-8 * dt)
 		M.vel = {M.vel[1] * k, M.vel[2] * k, M.vel[3] * k}
 		M.base, M.from = plus(M.base, {M.vel[1] * dt, M.vel[2] * dt, M.vel[3] * dt}), plus(M.from, {M.vel[1] * dt, M.vel[2] * dt, M.vel[3] * dt})
 	end
+	if spec.limbs then
+		local want, now, most = M.low and left > 0.3 and -DOWN or 0, M.lean and M.lean[1] or 0, dt * 11
+		if want ~= now then M.lean = {now + math.clamp(want - now, -most, most), 0} end
+	end
+	if M.lift then p = plus(p, {0, 0, M.lift}) end
 	local base = mix(M.from, M.base, math.clamp(spec.vic and 1 + M.t / APPROACH or M.t / 0.2, 0, 1))
 	local to = plus(base, turned(M.yaw, {p[1], p[2], p[3] * fade}))
+	if M.fix then to = plus(to, M.fix) end
+	if spec.lands and not M.landed and t >= spec.lands then to, M.landed = meet(M, to, t, dt) end
 	M.pos = F().walls and F().walls(M.pos, to) or to
+	if spec.lands and not M.low then M.pos = Reach.clear(M.pos, M.dir) end
 	if spec.turn then M.spin = (M.spin or 0) + spec.turn * dt end
 	if Anchor.holding() then
 		if not M.flying and not M.pinned then nat("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", M.ped, false) end
 		M.pinned = true
-		Anchor.move(M.pos, 0, M.yaw + (M.spin or 0), 0)
+		Anchor.move(M.pos, M.lean and M.lean[1] or 0, M.yaw + (M.spin or 0), M.lean and M.lean[2] or 0)
 	end
 	if M.e then
 		if not M.vic_clip then
@@ -222,7 +344,7 @@ function Moves.tick(dt)
 		if M.t >= 0 or M.far then Carry.attach(M.e, M.ped, off, {(type(spec.tilt) == "function" and spec.tilt(t) or spec.tilt or 0) * Carry.half_turn, 0, Carry.half_turn}) end
 		M.at = plus(M.pos, turned(M.yaw, off))
 	end
-	while spec.marks[M.mark] and t >= spec.marks[M.mark][1] do
+	while spec.marks[M.mark] and t >= spec.marks[M.mark][1] and (not spec.lands or M.landed or spec.marks[M.mark][1] < spec.lands) do
 		local f = spec.marks[M.mark][2]
 		M.mark += 1
 		f(M)

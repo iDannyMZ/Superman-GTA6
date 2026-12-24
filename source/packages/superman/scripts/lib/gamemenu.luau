@@ -34,7 +34,7 @@ function G.nav(what)
 	elseif what == "left" then change(row, -1)
 	elseif what == "right" or what == "ok" then
 		if row[3] == "page" then table.insert(back, {G.page, G.cur}) show(row.page)
-		elseif what == "ok" and row[3] == "key" then G.hooks.capture(row.key)
+		elseif what == "ok" and (row[3] == "key" or row[3] == "pad") then G.hooks.capture(row.key)
 		elseif what == "ok" and row[3] == "act" then G.hooks.act(row[1])
 		else change(row, 1) end
 	end
@@ -65,6 +65,7 @@ function G.state()
 		vals[i] = v
 	end
 	local head = (G.open and 1 or 0) + G.page * 2 + G.cur * 64 + (G.hooks.capturing() and 1 or 0) * 65536
+	if G.hooks.get("units") == 2 then head += 262144 end
 	return {head = head, top = G.top, vals = vals}
 end
 return G

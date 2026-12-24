@@ -7,7 +7,10 @@ local SHEETS = {
 	smoke = {4, 16, 128, true},
 	steam = {4, 16, 96, true}, bubble = {2, 4, 192},
 	rock = {4, 16, 96}, wisp = {2, 4, 128}}
-for name, s in pairs(SHEETS) do s.id = vh.texture("nib_" .. name .. ".png") end
+for name, s in pairs(SHEETS) do
+	s.id = vh.texture("nib_" .. name .. ".png")
+	if s.id then vh.draw.image_part(s.id, 0, 0, 1, 1, 0, 0, 0, 0, 0) end
+end
 local FX = {
 	{name = "sonic_boom",
 		{tex = "smoke", n = 26, life = {0.45, 0.55}, size = {1.4, 5}, shape = "ring", r0 = 1.5, speed = {21, 28}, a = 0.5},
@@ -20,7 +23,7 @@ local FX = {
 	{name = "rock_explode",
 		{tex = "rock", n = 24, over = 0.15, life = {1.3, 2}, size = {0.45, 0.35}, shape = "up", spread = 0.7, r0 = 0.6, speed = {7, 14}, grav = 13, a = 1}},
 	{name = "eyes_smoke", on = "eyes",
-		{tex = "wisp", rate = 12, life = {0.8, 1.6}, size = {0.08, 0.36}, shape = "up", spread = 0.3, speed = {0.22, 0.35}, a = 0.35}},
+		{tex = "wisp", rate = 14, life = {0.45, 0.8}, size = {0.03, 0.13}, face = true, shape = "up", spread = 0.3, speed = {0.05, 0.11}, a = 0.4}},
 }
 Nib.NUMBER = {}
 for i, f in ipairs(FX) do Nib.NUMBER[f.name] = i end
@@ -83,15 +86,20 @@ local function run_loops(H, ped, now)
 				local due = (o.due[i] or 1) + (l.rate or 3) * dt / 1000
 				while due >= 1 do
 					due = due - 1
-					local p = o.p
+					local p, side = o.p, nil
 					if fx.on == "hand" then p = H.bone(ped, 22798)
 					elseif fx.on == "body" then p = H.bone(ped, 56200)
 					elseif fx.on then
 						local l_eye, r_eye = H.eyes(ped)
-						p = rand() < 0.5 and l_eye or r_eye
+						side = rand() < 0.5 and 1 or 2
+						p = side == 1 and l_eye or r_eye
 						if fx.on == "mouth" and p then p = V(p.x, p.y, p.z - 0.08) end
 					end
-					if p then add(l, p, o.scale, o.dir, now, 1, 1) end
+					if p then
+						if l.face then p = V(0, 0, 0) end
+						add(l, p, o.scale, o.dir, now, 1, 1)
+						parts[at].side = side
+					end
 				end
 				o.due[i] = due
 			end
@@ -121,13 +129,13 @@ local function spear(x0, y0, x1, y1, w, ar, c, a)
 end
 function Nib.draw(H, ped, now)
 	run_loops(H, ped, now)
-	local s, cam, near, ar, hand
+	local s, cam, near, ar, hand, face
 	local function look()
 		s, hand = H.body(ped), H.bone(ped, 22798)
 		cam = s and s.cam
 		if not cam then local ok, c = pcall(N, "CAM::GET_GAMEPLAY_CAM_COORD") cam = ok and c or V(0, 0, 0) end
 		near = s and s.near or 0
-		local w, h = vh.screen()
+		local w, h = H.picture()
 		ar = (w and h and w > 0) and h / w or 0.5625
 	end
 	local function kept(q, d, size)
@@ -137,6 +145,13 @@ function Nib.draw(H, ped, now)
 			if v < 1 then k = k * max(v, size * near > 1.8 * focal and 0.3 or 0) end
 		end
 		return k
+	end
+	local function look_face()
+		local l_eye, r_eye = H.eyes(ped)
+		local h = s and s.head
+		if not (l_eye and r_eye and h) then return {seen = 0} end
+		local f, c = unit(h.y.x, h.y.y, h.y.z), unit(cam.x - l_eye.x, cam.y - l_eye.y, cam.z - l_eye.z)
+		return {l_eye, r_eye, f = f, seen = max(0, min(1, (f.x * c.x + f.y * c.y + f.z * c.z + 0.45) / 0.35))}
 	end
 	local measured, cover = false, 0
 	for i = 1, MAX do
@@ -151,8 +166,15 @@ function Nib.draw(H, ped, now)
 				local go = l.drag and (1 - exp(-l.drag * t)) / l.drag or t
 				local q = V(o.x + o.vx * go, o.y + o.vy * go, o.z + o.vz * go - (l.grav or 0) * o.k * t * t / 2)
 				if l.held then q = hand or q end
+				local clear = 1
+				if l.face then
+					face = face or look_face()
+					local e, ahead = face[o.side], 0.06 + 0.3 * t
+					clear = e and face.seen or 0
+					if e then q = V(e.x + face.f.x * ahead + q.x, e.y + face.f.y * ahead + q.y, e.z + face.f.z * ahead + max(0, q.z)) end
+				end
 				local x, y
-				if cover < 3 or l.line then x, y = H.screen(q) end
+				if clear > 0 and (cover < 3 or l.line) then x, y = H.screen(q) end
 				local d = max(0.1, length(q.x, q.y, q.z, cam))
 				if x and d > 0.6 then
 					if not measured then
@@ -164,7 +186,11 @@ function Nib.draw(H, ped, now)
 					end
 					local m = (l.size[1] + (l.size[2] - l.size[1]) * (1 - (1 - k) ^ 2)) * o.k
 					local size = m * focal / d
-					local a = size > 0.0015 and size < 3 and l.a * min(1, k / 0.08) * min(1, (1 - k) / 0.55) * kept(q, d, size) or 0
+					local a = size > 0.0015 and size < 3 and l.a * clear * min(1, k / 0.08) * min(1, (1 - k) / 0.55) * kept(q, d, size) or 0
+					if l.face and a > 0.01 then
+						local c, r = unit(q.y - cam.y, cam.x - q.x, 0), m * 0.4
+						for _, w in ipairs({{r, 0}, {-r, 0}, {0, r}, {0, -r}}) do a = min(a, l.a * H.shown(s, V(q.x + c.x * w[1], q.y + c.y * w[1], q.z + w[2]))) end
+					end
 					if a > 0.01 then
 						if l.line then
 							local x1, y1 = H.screen(V(q.x + o.h.x * m, q.y + o.h.y * m, q.z + o.h.z * m))

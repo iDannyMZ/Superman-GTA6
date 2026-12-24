@@ -80,17 +80,18 @@ local function take(h)
 	call("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, true)
 	if A.pos then place(A.pos) end
 	if A.rot then turn(A.rot) end
+	if not A.ped then return end
 	pin()
 	A.stage = "pinned"
 	vise.log("superman anchor: object came, attaching the player")
 end
-local function give_up(why)
+local function give_up(why, once)
 	vise.log("superman anchor: " .. why .. ": giving up, flight warps instead")
 	if A.obj then
 		if A.ped then call("ENTITY::DETACH_ENTITY", "h,b,b->", A.ped, false, false) end
 		drop(A.obj)
 	end
-	A.obj, A.stage, A.failed = nil, "idle", true
+	A.obj, A.stage, A.failed, A.once = nil, "idle", true, once
 end
 local function choose_model()
 	for i, name in MODELS do
@@ -130,7 +131,7 @@ local function step()
 	if #A.leftover > 0 then retry_leftover() end
 	local st = A.stage
 	if st == "idle" then
-		if #A.asked > 0 and now - A.check_t >= CHECK_S then A.check_t = now sweep(now, false) end
+		if #A.asked > 0 and (now - A.spawn_t < SPAWN_WAIT_S or now - A.check_t >= CHECK_S) then A.check_t = now sweep(now, not A.failed) end
 	elseif st == "none" then
 		if now >= A.next_spawn then request(now) end
 	elseif st == "spawning" then
@@ -151,8 +152,11 @@ local function step()
 			vise.log("superman anchor: the player hangs on the anchor")
 		else
 			A.pin_fails += 1
-			if A.pin_fails >= PIN_TRIES then give_up(string.format("the pin did not hold after %d tries", A.pin_fails))
-			else pin() end
+			if A.pin_fails >= PIN_TRIES then give_up(string.format("the pin did not hold after %d tries", A.pin_fails), true)
+			else
+				if A.pin_fails == PIN_TRIES - 1 then call("TASK::CLEAR_PED_TASKS_IMMEDIATELY", "h,b,b->", A.ped, false, false) end
+				pin()
+			end
 		end
 	elseif st == "ready" and now - A.check_t >= CHECK_S then
 		A.check_t = now
@@ -170,9 +174,11 @@ local function step()
 		if #A.asked > 0 then sweep(now, false) end
 	end
 end
+vise.on_tick(function() if A.stage == "idle" then step() end end)
 function Anchor.start(ped, pos, rot)
 	A.ped, A.pos, A.rot = ped, pos, rot
-	if A.failed then return end
+	if A.failed and not A.once then return end
+	A.failed = false
 	local ok, old = call("ENTITY::GET_ENTITY_ATTACHED_TO", "h->h", ped)
 	if ok and exists(old) and ours(old) then
 		A.obj, A.stage, A.check_t = old, "ready", clock()
@@ -186,6 +192,23 @@ function Anchor.start(ped, pos, rot)
 	end
 	A.obj, A.stage, A.tries, A.pin_fails, A.next_spawn = nil, "none", 0, 0, 0
 	step()
+end
+function Anchor.free(ped)
+	local ok, old = call("ENTITY::GET_ENTITY_ATTACHED_TO", "h->h", ped)
+	if not (ok and exists(old) and ours(old)) then return false end
+	local _, seen = call("ENTITY::IS_ENTITY_VISIBLE", "h->b", ped)
+	call("ENTITY::DETACH_ENTITY", "h,b,b->", ped, true, true)
+	drop(old)
+	call("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", ped, true, true, false)
+	call("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", ped, false)
+	call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", ped, true)
+	local _, x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+	for _, name in MODELS do
+		local h = x and find({x, y, z}, 3, vise.mm3_64(name))
+		if h and h ~= old then drop(h) end
+	end
+	vise.log("superman anchor: he was left hanging on one: let go, he was visible: " .. tostring(seen))
+	return true
 end
 function Anchor.ready()
 	step()
@@ -208,13 +231,15 @@ function Anchor.park(ped)
 	A.ped, A.stage, A.rot = nil, "idle", nil
 end
 function Anchor.stop(ped, velocity)
-	local obj = A.obj
-	if obj then
-		call("ENTITY::DETACH_ENTITY", "h,b,b->", ped, true, true)
-		drop(obj)
-	end
-	A.obj, A.ped, A.stage, A.rot = nil, nil, "idle", nil
+	if A.obj then Anchor.park(ped) end
+	A.ped, A.stage, A.rot = nil, "idle", nil
 	if velocity then call("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", ped, velocity[1], velocity[2], velocity[3]) end
+end
+function Anchor.prepare(pos)
+	if not pos or A.failed or A.stage ~= "idle" or #A.asked > 0 or A.obj and exists(A.obj) then return end
+	A.obj, A.pos, A.tries = nil, pos, 0
+	request(clock())
+	A.stage = "idle"
 end
 function Anchor.cleanup()
 	if A.obj then

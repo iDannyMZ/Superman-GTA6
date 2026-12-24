@@ -1,14 +1,14 @@
 --!nocheck
 local Wreck = {}
 local KIND = {
-	tyre = {0.5, 0.5, 0.4, 0}, window = {0.55, 0.55, 0.3, 0}, lamp = {0.25, 0.25, 0.5, 0}, tank = {0.6, 0.75, 4, 3},
+	tyre = {0.5, 0.5, 0.4, 0}, window = {0.55, 0.55, 0.3, 0}, lamp = {0.25, 0.25, 0.5, 0}, tank = {0.6, 0.75, false, false},
 	door = {0.6, 0.6, false, 0}, lid = {0.8, 0.8, false, 0}, bumper = {0.8, 0.8, false, 0}, wing = {1.2, 1.6, 3, false},
-	engine = {0.8, 1.5, 2.4, 1}, prop = {0.9, 0.9, 1.6, 0}, rotor = {1.2, 1.2, 1.6, 0},
+	engine = {0.8, 1.5, 1.4, 1}, prop = {0.9, 0.9, 1.6, 0}, rotor = {1.2, 1.2, 1.6, 0},
 	cut = {0, 0, false, 0},
 }
 local BLOW = {window = 1, lamp = 1, rotor = 1, prop = 1, door = 2, lid = 2, bumper = 2, tyre = 3}
-local FULL = 4
-local BODY = 15
+local HOLD = 2
+local WIDE = 3
 local SEVERE = "EngineSevereDamageThreshold"
 local ROTORS, ROTOR_OFF = 0x978A90CC, 0x4B023845
 local SPOTS = {
@@ -29,7 +29,7 @@ local SPOTS = {
 }
 local CUTS = {
 	{"wing_@_tip", {"wing_@_tip_vfx"}, {"wingtip_#", "navlight_@s"}, 1.2},
-	{"wing_@", {"wing_@"}, {"wing_@_tip_vfx", "wingtip_#", "navlight_@s"}, 1.2, true},
+	{"wing_@", {"wing_@", "airbrake_@", "flap_@"}, {"wing_@_tip_vfx", "wingtip_#", "navlight_@s", "aileron_@"}, 1.2, true},
 	{"wing_@_upper_tip", {"wing_@_upper_tip_vfx"}, {"wingtip_#"}, 0.8}, {"wing_@_upper", {"wing_@_upper"}, {"wing_@_upper_tip_vfx"}, 0.8, true},
 	{"wing_@_lower_tip", {"wing_@_lower_tip_vfx"}, {}, 0.8}, {"wing_@_lower", {"wing_@_lower"}, {"wing_@_lower_tip_vfx"}, 0.8, true},
 	{"aileron_@", {"aileron_@"}, {}, 0.5}, {"flap_@", {"flap_@"}, {}, 0.5}, {"airbrake_@", {"airbrake_@"}, {}, 0.4},
@@ -67,7 +67,10 @@ function Wreck.setup(o)
 	local turn, running = V("SET_VEHICLE_ENGINE_ON", "h,b,b,b->"), V("GET_IS_VEHICLE_ENGINE_RUNNING", "h->b")
 	local fail = V("_TRIGGER_ENGINE_FAILURE", "h->")
 	local engine_fires, tank_fires = V("SET_DISABLE_VEHICLE_ENGINE_FIRES", "h,b->"), V("SET_DISABLE_VEHICLE_PETROL_TANK_FIRES", "h,b->")
-	local heli = V("IS_THIS_MODEL_A_HELI", "u64->b")
+	local by_blast, by_contact = V("SET_VEHICLE_EXPLODES_ON_HIGH_EXPLOSION_DAMAGE", "h,b->"), V("SET_ALLOW_VEHICLE_EXPLODES_ON_CONTACT", "h,b->")
+	local resist, sturdy = V("SET_HELI_RESIST_TO_EXPLOSION", "h,b->"), V("SET_DISABLE_EXPLODE_FROM_BODY_DAMAGE_ON_COLLISION", "h,b->")
+	local shield = careful("ENTITY::SET_ENTITY_INVINCIBLE", "h,b->")
+	local heli, boat = V("IS_THIS_MODEL_A_HELI", "u64->b"), V("IS_THIS_MODEL_A_BOAT", "u64->b")
 	local bone = careful("ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME", "h,i32->i32")
 	local snap_at, snap_ok = careful("ENTITY::_BREAK_ENTITY_FRAGMENT_AT_BONE", "h,i32,b->")
 	local snapped = careful("ENTITY::_IS_FRAGMENT_BONE_BROKEN", "h,i32->b")
@@ -102,7 +105,7 @@ function Wreck.setup(o)
 				local function names(all) local r = {} for i, n in ipairs(all) do r[i] = name(n) end return r end
 				local i = bone(e, o.h32(name(s[1])))
 				local p = i and i > 0 and find(names(s[2]))
-				if p then table.insert(cuts, {kind = "cut", part = name(s[1]), p = p, to = find(names(s[3])), r = s[5] and math.max(s[4], hi[1] * 0.12) or s[4], falls = s[5]}) end
+				if p then table.insert(cuts, {kind = "cut", part = name(s[1]), p = p, to = find(names(s[3])), r = s[5] and math.max(s[4], hi[1] * 0.16) or s[4], falls = s[5]}) end
 			end
 		end
 		if not (has.tyre or has.engine or has.rotor) then
@@ -120,11 +123,16 @@ function Wreck.setup(o)
 				end
 			end
 		end
-		local air = (has.rotor or has.prop or has.wing) == true
+		local air = (has.rotor or has.prop or has.wing and hi[1] > 2.75) == true
+		if not air and hi[1] > 3 then
+			local model = o.nat("ENTITY::GET_ENTITY_MODEL", "h->u64", e)
+			air = model ~= nil and boat(model) ~= true
+		end
 		local bike = has.tyre and not (has.wheel_rf or has.wheel_rr or air)
 		local out, engines = {}, {}
 		for _, s in ipairs(list) do
 			s.r = KIND[s.kind][air and 2 or 1]
+			if air and (s.kind == "engine" or s.kind == "prop") then s.r = math.max(s.r, hi[1] * 0.12) end
 			if s.kind == "tyre" then
 				s.r = math.clamp(s.p[3] - lo[3] + 0.1, 0.35, 0.9)
 				if bike then s.n = s.n == 0 and 6 or 7 end
@@ -137,7 +145,7 @@ function Wreck.setup(o)
 		end
 		local n = 0
 		for _ in pairs(engines) do n += 1 end
-		return {spots = out, cuts = cuts, air = air, heli = has.rotor, engines = n, lo = lo, hi = hi}
+		return {spots = out, cuts = cuts, air = air, blade = math.max(5, hi[1]), heli = has.rotor, engines = n, lo = lo, hi = hi}
 	end
 	local function unsmoke(C) if C.smoke then o.fx.stop(C.smoke) C.smoke = nil table.remove(smokes, table.find(smokes, C)) end end
 	function Wreck.clear() for _, C in pairs(cars) do unsmoke(C) end end
@@ -147,7 +155,7 @@ function Wreck.setup(o)
 		if not C then
 			for k, v in pairs(cars) do if t - v.seen > 60 or not exists(k) then unsmoke(v) cars[k] = nil end end
 			C = spots_of(e)
-			C.heat, C.gone, C.dead, C.beam, C.scorch, C.body, C.level = {}, {}, {}, -9, 0, 0, 1
+			C.heat, C.gone, C.dead, C.beam, C.scorch, C.level = {}, {}, {}, -9, 0, 1
 			C.cut_t = -9
 			C.tank = math.clamp(tank_health(e) or 1, 0, 1)
 			cars[e] = C
@@ -155,8 +163,15 @@ function Wreck.setup(o)
 		C.seen = t
 		return C
 	end
+	function Wreck.is_air(e) return car(e).air == true end
 	function Wreck.calm(e, on)
-		engine_fires(e, on) tank_fires(e, on)
+		engine_fires(e, on) tank_fires(e, on) by_blast(e, not on)
+		sturdy(e, on)
+		if on then by_contact(e, false)
+		elseif cars[e] and cars[e].shield then
+			shield(e, false)
+			if Wreck.is_heli(e) then resist(e, false) end
+		end
 		if not on and cars[e] then unsmoke(cars[e]) cars[e] = nil end
 	end
 	local function bare(e) return (health(e) or 1) > 1.5 end
@@ -188,7 +203,7 @@ function Wreck.setup(o)
 	local function lost(e, C)
 		if C.off then return end
 		C.off = true
-		fail(e)
+		if not Wreck.is_heli(e) then fail(e) end
 		local function off(left)
 			if not exists(e) then return end
 			turn(e, false, true, true)
@@ -208,7 +223,8 @@ function Wreck.setup(o)
 		end
 		lost(e, C)
 	end
-	local safe = {}
+	local safe, trying = {}, {}
+function Wreck.stop() for key in pairs(trying) do vise.storage.set(key, "ok") end end
 	local function may_cut(name)
 		if safe[name] == nil then
 			local key = "cut " .. name
@@ -216,8 +232,9 @@ function Wreck.setup(o)
 			safe[name] = was ~= "trying"
 			if was == "trying" then vise.log("superman: " .. key .. " stopped the game last time, so it is not cut any more")
 			elseif was ~= "ok" then
+				trying[key] = true
 				vise.storage.set(key, "trying")
-				vise.timer.after(2000, function() vise.storage.set(key, "ok") end)
+				vise.timer.after(2000, function() trying[key] = nil vise.storage.set(key, "ok") end)
 			end
 		end
 		return safe[name] and snap_ok()
@@ -233,7 +250,8 @@ function Wreck.setup(o)
 	local function snap_soon(e, name) vise.timer.after(100, function() if exists(e) then snap(e, name) end end) end
 	local function tell_cut(e, name)
 		if (said["cut " .. name] or 0) >= 3 then return end
-		tell("cut " .. name, e, string.format("%s cut, parts off %s before, now", name, tostring((count(e)))), function() return count(e) end)
+		tell("cut " .. name, e, string.format("%s cut, parts off %s before, now", name, tostring((count(e)))), function()
+			return tostring(count(e)) .. (o.nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) == true and ", and it blew up" or "") end)
 	end
 	local function kill_engine(e, C, s, slice)
 		C.dead[s.part] = true
@@ -256,11 +274,18 @@ function Wreck.setup(o)
 		local function by_part() part(e, name, 1.0, true, false, o.me(), 0) end
 		if s.kind == "cut" and is_off(e, s.part) then C.cut_t = -9 return end
 		if off and s.kind ~= "tyre" and s.kind ~= "window" and s.kind ~= "lamp" then tell_cut(e, s.part) end
+		if off and C.air then
+			if Wreck.is_heli(e) then resist(e, true) end
+			shield(e, true)
+			C.shield = (C.shield or 0) + 1
+			local n = C.shield
+			vise.timer.after(3000, function() if exists(e) and C.shield == n then shield(e, false) end end)
+		end
 		if s.kind == "cut" then
 			snap(e, s.part)
 			if not may_cut(s.part) then by_part() end
 			o.fx.once("core", "col_bang_metal", at, 1.2)
-			if s.falls then lost(e, C) end
+			if s.falls and C.air then lost(e, C) end
 		elseif s.kind == "tyre" then
 			burst(e, s.n, off, 1000.0)
 			if not burst_ok() then by_part() end
@@ -289,30 +314,163 @@ function Wreck.setup(o)
 		if C.engines > 0 and bare(e) then smoke(e, C) end
 		tell("body", e, string.format("body %.2f worse, bonnet's damage", much), function() return hurt(e, hash("bonnet")) end)
 	end
+	local HARD, hard, dents = {{4000, 14}, {8000, 18}, {15000, 22}}, 1, 0
+	local BALL, HIGH = vise.mm3_64("prop_am_camera_action_01a"), 40
+	local spawn = careful("VISE::_CREATE_OBJECT", "u64,v3,b->i32")
+	local heavy, heavy_ok = careful("OBJECT::SET_OBJECT_PHYSICS_PARAMS", "h,f32,f32,v3,v3,f32,f32,f32->")
+	local apart, wake = careful("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->"), careful("PHYSICS::ACTIVATE_PHYSICS", "h->")
+	local bend = V("_SET_VEHICLE_DEFORMATION_SCALE", "h,f32->")
+	local bent, soft = V("_GET_VEHICLE_PERMANENT_DEFORMATION", "h->f32"), V("SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED", "h,b->")
+	local function dent(e, at, dir)
+		local q, to = o.offset(e, at), o.offset(e, {at[1] + dir[1], at[2] + dir[2], at[3] + dir[3]})
+		local x, y, z, t0 = at[1], at[2], at[3] + HIGH, o.now()
+		if not (q and to) or (spawn(BALL, x, y, z, true) or 0) == 0 then return end
+		local function world(k)
+			return o.nat("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", e, q[1] + (to[1] - q[1]) * k, q[2] + (to[2] - q[2]) * k, q[3] + (to[3] - q[3]) * k)
+		end
+		local function throw(b)
+			o.nat("ENTITY::SET_ENTITY_VISIBLE", "h,b->", b, false)
+			local function gone() if exists(b) then o.nat("OBJECT::DELETE_OBJECT", "buf->", buffer.fromstring(b)) end end
+			if not exists(e) or o.now() - t0 > 0.5 then return gone() end
+			local ax, ay, az = world(-0.35)
+			local bx, by, bz = world(0.65)
+			local vx, vy, vz = o.nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", e, -1)
+			if not (ax and bx and vx) then return gone() end
+			soft(e, true)
+			bend(e, 10.0)
+			o.nat("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", b, true, true, false)
+			local was, kg, speed = bent(e), HARD[hard][1], HARD[hard][2]
+			apart(b, o.me(), false)
+			heavy(b, kg, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1)
+			if not heavy_ok() then return gone() end
+			o.nat("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", b, ax, ay, az, false, false, false, 0.0)
+			wake(b)
+			o.nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", b, vx + (bx - ax) * speed, vy + (by - ay) * speed, vz + (bz - az) * speed)
+			vise.timer.after(110, function()
+				local px, py, pz = o.nat("ENTITY::GET_ENTITY_COORDS", "h,b->v3", b, true)
+				local rest = px and o.offset(e, {px, py, pz})
+				gone()
+				if not exists(e) then return end
+				o.nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", e, vx, vy, vz)
+				Wreck.hold(e)
+				local now = bent(e)
+				dents += 1
+				if dents <= 12 then vise.log(string.format("superman: dent %d, %d kg at %d m/s: bent %s, now %s, the prop %.2f m on (0.35: at its side)", dents, kg, speed, tostring(was), tostring(now), rest and dist(rest, {q[1] - (to[1] - q[1]) * 0.35, q[2] - (to[2] - q[2]) * 0.35, q[3] - (to[3] - q[3]) * 0.35}) or -1)) end
+				if was and now and now - was < 0.001 then hard = math.min(hard + 1, #HARD) end
+			end)
+		end
+		local function look()
+			for _, mission in ipairs({true, false}) do
+				local b = o.nat("OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h", x, y, z, 6, BALL, 0, mission)
+				if exists(b) then return throw(b) end
+			end
+			if o.now() - t0 < 6 then vise.timer.after(o.now() - t0 < 0.5 and 16 or 200, look) end
+		end
+		look()
+	end
 	function Wreck.strike(e, at, n, from, dir, flying)
 		local C = car(e)
 		Wreck.calm(e, true)
 		local was = level(e, C)
-		worse(e, C, 1 - (flying and 0.15 or 0.22) * n)
+		if not at or flying then worse(e, C, 1 - (flying and 0.15 or 0.22) * n) end
 		tank(e, C.tank)
-		panels(e, C, 0.1)
+		if not at or bare(e) then panels(e, C, 0.1) end
 		local q = (at or from) and o.offset(e, at or from)
 		if not q then return end
+		if at and dir and not flying then dent(e, at, dir) end
 		if not at then for i = 1, 3 do q[i] = math.clamp(q[i], C.lo[i], C.hi[i]) end end
 		local near, far = nil, math.huge
+		local panel, off, dented = nil, math.huge, false
 		for _, s in ipairs(C.spots) do
 			local d, first = dist(q, s.p), BLOW[s.kind]
 			if not C.gone[s] and (s.kind == "tyre" or s.kind == "window") and d < far then near, far = s, d end
+			if not C.gone[s] and (s.kind == "door" or s.kind == "lid" or s.kind == "bumper") and d < off then panel, off = s, d end
 			local flies = s.kind == "rotor" or s.kind == "prop" or s.kind == "engine"
-			if not C.gone[s] and s.kind ~= "tank" and d < s.r + (flies and 0 or 0.2 * n) then
+			if not C.gone[s] and s.kind ~= "tank" and d < s.r + (flies and 0 or at and 0.2 or 0.2 * n) then
+				dented = dented or s.kind == "door" or s.kind == "lid" or s.kind == "bumper" or s.kind == "wing"
 				if first and n >= first then break_off(e, C, s, false, at or from)
 				elseif s.kind ~= "engine" or flying then part(e, hash(s.part), 0.35, true, true, o.me(), 0) end
 				if s.kind == "engine" then worse(e, C, math.max(0.1, C.level - 0.15)) end
 			end
 		end
+		if at and not dented and panel then part(e, hash(panel.part), 0.35, true, true, o.me(), 0) end
 		if near and not C.gone[near] and bare(e) then break_off(e, C, near, false, at or from) end
 		if n >= 3 then smoke(e, C) end
 		tell("blow", e, string.format("blow %d, engine health %.2f before, %.2f asked, now", n, was, C.level), function() return bare(e) and "none, no parts" or health(e) end)
+	end
+	function Wreck.is_heli(e)
+		local model = o.nat("ENTITY::GET_ENTITY_MODEL", "h->u64", e)
+		return model ~= nil and heli(model) == true
+	end
+	function Wreck.fly(e, a, b)
+		local C, p, q = car(e), o.offset(e, a), o.offset(e, b)
+		if not (p and q) then return false end
+		local n = math.clamp(math.ceil(dist(p, q) / 0.7), 1, 12)
+		for _, s in ipairs(C.spots) do
+			if s.kind == "rotor" and not C.gone[s] then
+				for i = 0, n do
+					local d = {}
+					for j = 1, 3 do d[j] = p[j] + (q[j] - p[j]) * i / n - s.p[j] end
+					local into
+					if s.part == "rotor_main" then into = math.abs(d[3]) < 1.1 and d[1] ^ 2 + d[2] ^ 2 < C.blade ^ 2
+					else into = math.abs(d[1]) < 0.9 and d[2] ^ 2 + d[3] ^ 2 < 1.6 ^ 2 end
+					if into then
+						Wreck.calm(e, true)
+						break_off(e, C, s, true, b)
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end
+	function Wreck.inside(e, a, b)
+		local C = car(e)
+		local lo, hi = C.lo, C.hi
+		local long, tall = hi[2] - lo[2], hi[3] - lo[3]
+		if C.air or hi[1] < 0.7 or long > 7 or tall > 2.6 then return nil end
+		local p, q = o.offset(e, a), o.offset(e, b)
+		if not (p and q) then return nil end
+		local x, best = hi[1] - 0.2, nil
+		for _, box in ipairs({{{-x, lo[2] + 0.2, lo[3] + 0.35}, {x, hi[2] - 0.2, lo[3] + tall * 0.55}},
+			{{-x, lo[2] + long * 0.22, lo[3] + tall * 0.5}, {x, hi[2] - long * 0.38, hi[3] - 0.15}}}) do
+			local t0, t1 = 0, 1
+			for i = 1, 3 do
+				local d = q[i] - p[i]
+				if math.abs(d) < 1e-6 then if p[i] < box[1][i] or p[i] > box[2][i] then t0 = 2 end
+				else
+					local u, v = (box[1][i] - p[i]) / d, (box[2][i] - p[i]) / d
+					t0, t1 = math.max(t0, math.min(u, v)), math.min(t1, math.max(u, v))
+				end
+			end
+			if t0 > 0 and t0 <= t1 and t0 < (best or 2) then best = t0 end
+		end
+		return best
+	end
+	function Wreck.cross(e, a, b)
+		local C, p, q = car(e), o.offset(e, a), o.offset(e, b)
+		if not (p and q) or o.now() - C.cut_t < 1 then return nil end
+		local hit, at
+		for _, s in ipairs(C.spots) do
+			if s.kind == "rotor" and not C.gone[s] then
+				local main = s.part == "rotor_main"
+				local k = main and 3 or 1
+				local way = q[k] - p[k]
+				local x = math.abs(way) > 1e-4 and (s.p[k] - p[k]) / way or -1
+				if x >= 0 and x <= 1 and x < (at or 2) then
+					local u = {}
+					for j = 1, 3 do u[j] = j == k and s.p[k] or p[j] + (q[j] - p[j]) * x end
+					if dist(u, s.p) < (main and C.blade or 1.2) then hit, at = s, x end
+				end
+			end
+		end
+		if not hit then return nil end
+		Wreck.calm(e, true)
+		local w = {}
+		for j = 1, 3 do w[j] = a[j] + (b[j] - a[j]) * at end
+		C.cut_t, C.cut_q = o.now(), o.offset(e, w)
+		break_off(e, C, hit, true, w)
+		return at
 	end
 	local function explode(e)
 		Wreck.calm(e, false)
@@ -322,31 +480,33 @@ function Wreck.setup(o)
 		if o.nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) == true then return end
 		local C, t = car(e), o.now()
 		if t - C.beam > 1.5 then o.snd("laser_cut_metal", 1.8, at) Wreck.calm(e, true) end
+		C.held = t - C.beam < 0.25 and (C.held or 0) + dt or 0
 		C.beam = t
+		if C.held >= HOLD then vise.log("superman: the beam stayed on it: it blows up") return explode(e) end
 		local q, s, best = o.offset(e, at), nil, 1
-		for _, list in ipairs(slice and {C.spots, C.cuts} or {C.spots}) do
+		local function nearest() for _, list in ipairs(slice and {C.spots, C.cuts} or {C.spots}) do
 			for _, x in ipairs(list) do
-				local d = q and not C.gone[x] and KIND[x.kind][slice and 4 or 3] and away(q, x) / x.r or 1
-				if slice and q and x.part == "rotor_main" and not C.gone[x] and math.abs(q[3] - x.p[3]) < 0.4 then d = math.min(d, dist({q[1], q[2], 0}, {x.p[1], x.p[2], 0}) / 4.5) end
+				local d = q and not C.gone[x] and KIND[x.kind][slice and 4 or 3] and away(q, x) / x.r or math.huge
+				if slice and q and x.part == "rotor_main" and not C.gone[x] and t - C.cut_t > 1 and math.abs(q[3] - x.p[3]) < 0.4 then d = math.min(d, dist({q[1], q[2], 0}, {x.p[1], x.p[2], 0}) / C.blade) end
 				if d < best then s, best = x, d end
 			end
-		end
+		end end
+		nearest()
+		if not s and slice and C.air and t - C.cut_t > 0.6 then best = WIDE nearest() end
 		if not s then
 			C.scorch += dt
-			C.body += dt
-			if C.body >= BODY then return explode(e) end
 			if C.scorch < 0.4 then return end
 			C.scorch = 0
 			panels(e, C, slice and 0.08 or 0.04)
 			return worse(e, C, math.max(0.5, C.level - 0.01))
 		end
 		local key, over = s.kind == "engine" and s.part or s, KIND[s.kind][slice and 4 or 3]
+		if slice and C.air and not C.heli and s.kind == "engine" then over = 0.2 end
 		local h = C.heat[key] or {t = 0, seen = t, step = 0}
 		C.heat[key] = h
 		if t - h.seen > 1.5 then h.t = C.dead[key] and KIND.engine[3] or s.kind == "engine" and h.t or 0 end
 		h.t, h.seen = h.t + dt, t
 		if s.kind == "engine" then
-			if h.t >= FULL then return explode(e) end
 			if C.dead[key] then return end
 			if h.t >= over then return kill_engine(e, C, s, slice) end
 			h.step += dt
@@ -359,7 +519,7 @@ function Wreck.setup(o)
 				if t - C.cut_t < 0.35 and dist(q, C.cut_q) < 0.6 then return end
 				C.cut_t, C.cut_q = t, q
 			end
-			if s.kind == "tank" then explode(e) else break_off(e, C, s, slice, at) end
+			break_off(e, C, s, slice, at)
 		end
 	end
 end

@@ -3,7 +3,7 @@ local okD, Def = pcall(require, "@/menudef")
 if not okD then Def = require("superman_menudef") end
 local G = {ok = false}
 local H = {}
-for _, n in ipairs({"sm_ok", "sm_cn", "sm_cv", "sm_ck", "sm_gn", "sm_gv", "sm_gk"}) do
+for _, n in ipairs({"sm_ok", "sm_cn", "sm_cv", "sm_ck", "sm_gn", "sm_gv", "sm_gk", "sm_vw"}) do
 	local v = vise.joaat(n)
 	H[n] = v >= 2147483648 and v - 4294967296 or v
 end
@@ -21,6 +21,7 @@ local function clean(row, v)
 	if kind == "toggle" then return v ~= 0 end
 	if kind == "num" then return math.clamp(v, row.min, row.max) end
 	if kind == "choice" then return row.options[v] and v end
+	if kind == "pad" then return Def.pad_ok(v) and v end
 	return v >= 1 and v <= 254 and v ~= 3 and v
 end
 local function int(v) if v == true then return 1 elseif not v then return 0 end return v end
@@ -48,6 +49,7 @@ local function settings(h, hook)
 		set(h, "sm_ck", c)
 	end
 	if not ready or sent and get(h, "sm_gk") ~= sent then return end
+	if sent then sent = nil set(h, "sm_gn", 0) end
 	for i, row in ipairs(SAVED) do
 		local v = int(hook.get(row[1]))
 		if v ~= known[i] then
@@ -59,9 +61,19 @@ local function settings(h, hook)
 	end
 end
 local seen, still = nil, 9
+local alone, told = 0, 0
 function G.tick(h, dt, hook)
 	local v = get(h, "sm_ok")
 	still += dt
+	if v ~= 0 then alone = nil
+	elseif alone then
+		alone += dt
+		if alone > 20 and told < 3 then
+			alone, told = 0, told + 1
+			if told == 1 then vise.log("superman: the plugin mods\\superman_guard.asi does not run, so the mod does nothing. ViceHook has to be installed and the file beside ViceHook.dll; ViceHook.log says more") end
+			pcall(function() vise.subtitle.show("Superman is off: ViceHook does not run superman_guard.asi. See the mod's README.txt.", 10000) end)
+		end
+	end
 	if v ~= seen then
 		seen = v
 		if v > 0 and v // 65536 == (v % 65536 * 40503 + 12289) // 8 % 32768 then still = 0 end
@@ -69,5 +81,15 @@ function G.tick(h, dt, hook)
 	G.ok = still < 1.5
 	if G.ok then settings(h, hook) end
 	return G.ok
+end
+local view, quiet = nil, 9
+function G.view(h, dt)
+	local v = get(h, "sm_vw")
+	quiet += dt
+	if v ~= view then
+		view = v
+		if v ~= 0 then quiet = 0 end
+	end
+	return quiet < 3
 end
 return G

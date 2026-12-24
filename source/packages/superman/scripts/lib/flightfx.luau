@@ -3,10 +3,10 @@ local Fx = require("@/fx")
 local NibFx = require("@/nibfx")
 NibFx.fx = NibFx.fx or Fx
 local FlightFx = {}
-local WASH_HEIGHT = 9
 local BLOW_MS = 500
 local SKIM_HEIGHT = 4
 local SKIM_SPEED = 15
+local JET_HEIGHT, JET_SPEED = 20, 30
 local function clamp(x, a, b) return x < a and a or (x > b and b or x) end
 local function now()
 	local ok, t = pcall(vise.native.call, "MISC::GET_GAME_TIMER", "->i32")
@@ -38,6 +38,40 @@ local function surface(pos, hag)
 end
 local blow = nil
 local function end_blow() if blow then Fx.stop(blow.id) blow = nil end end
+local wake = nil
+function FlightFx.wake() return wake end
+local KICK, KICK_BACK, KICK_SIZE = "veh_boat_prop_med", 1.3, 1
+local kick = nil
+local function end_kick() if kick then Fx.stop(kick) kick = nil end end
+local function spray(at, vel, hs)
+	local d = {vel[1] / hs, vel[2] / hs, 0}
+	local p = {at[1] - d[1] * KICK_BACK, at[2] - d[2] * KICK_BACK, at[3]}
+	if not kick then kick = Fx.loop_at("veh_core", KICK, p, KICK_SIZE, d)
+	elseif Fx.move then Fx.move(kick, p[1], p[2], p[3], 0, 0, math.atan2(-d[1], d[2])) end
+	if not kick or not Fx.evo then return end
+	for _, e in ipairs({"speed", "throttle", "boatspeed"}) do
+		local h = vise.joaat(e)
+		Fx.evo(kick, h >= 2147483648 and h - 4294967296 or h, 1)
+	end
+end
+local function ring(effect, p, n, r)
+	for k = 1, n do
+		local a = k * 2 * math.pi / n
+		Fx.once("core", effect, {p[1] + math.cos(a) * r, p[2] + math.sin(a) * r, p[3]}, 3)
+	end
+end
+function FlightFx.splash(p, speed, out, vel)
+	if speed < 8 or not cool(out and "splash_out" or "splash_in", 0.6) then return end
+	Fx.once("core", "ped_splash_in_huge", p, clamp(speed / 25, 0.7, 3))
+	if FlightFx.fireless and FlightFx.fireless() then Fx.once("exp_core", "exp_water", p, clamp(speed / 25, 0.7, 3)) return end
+	ring(out and "ped_splash_out_aquatic_huge" or "ped_splash_in_aquatic_huge", p, 8, 1.2)
+	local lx, ly = 0, 0
+	if out and vel and vel[3] > 1 then lx, ly = clamp(vel[1] / vel[3], -1.5, 1.5), clamp(vel[2] / vel[3], -1.5, 1.5) end
+	for k = 1, speed > 25 and 4 or 3 do
+		local up = 1.6 * k
+		vise.timer.after(70 * k, function() ring("ped_splash_out_aquatic_huge", {p[1] + lx * up, p[2] + ly * up, p[3] + up}, 5, 0.9) end)
+	end
+end
 local preloaded = false
 function FlightFx.tick(ped, pos, vel, mode, height_above_ground)
 	if not ped or not pos or mode == "ground" then FlightFx.stop_all() return end
@@ -50,17 +84,12 @@ function FlightFx.tick(ped, pos, vel, mode, height_above_ground)
 		local d, r = blow.dir, blow.rot
 		Fx.move(blow.id, pos[1] + d[1] * 3, pos[2] + d[2] * 3, pos[3] + d[3] * 3, r[1], r[2], r[3])
 	end
-	if kind == "ground" and h < WASH_HEIGHT and hs < SKIM_SPEED then
-		Fx.keep("ffx_wash", "veh_core", "veh_air_downwash_dirt", at, clamp(1.4 - h / WASH_HEIGHT, 0.4, 1.4), nil, 2.5)
+	if kind == "water" and h > -1 and hs >= SKIM_SPEED and h < (hs >= JET_SPEED and JET_HEIGHT or SKIM_HEIGHT) then
+		wake = {at[1] - vel[1] / hs * 10, at[2] - vel[2] / hs * 10, z}
+		spray(at, vel, hs)
 	else
-		Fx.keep("ffx_wash", nil)
-	end
-	if kind == "water" and h > -1 and h < SKIM_HEIGHT and hs >= SKIM_SPEED then
-		local dir = {vel[1] / hs, vel[2] / hs, 0}
-		Fx.keep("ffx_skim", "veh_core", "veh_splash_trail", at, clamp(hs / 30, 0.6, 2.0), dir, 3.0)
-		if mode == "hyper" and cool("skim_burst", 0.25) then Fx.once("exp_core", "exp_water", at, 0.5, dir) end
-	else
-		Fx.keep("ffx_skim", nil)
+		wake = nil
+		end_kick()
 	end
 end
 function FlightFx.takeoff(pos, strength)
@@ -75,13 +104,6 @@ function FlightFx.takeoff(pos, strength)
 	Fx.once("core", "debris_dust", pos, 1.0 * s)
 	if s >= 1.5 then Fx.once("exp_core", "mtl_exp_concrete", pos, 0.8 * s) end
 end
-function FlightFx.splash(p, speed, out)
-	if speed < 8 or not cool(out and "splash_out" or "splash_in", 0.6) then return end
-	local s = clamp(speed / 25, 0.7, 3)
-	Fx.once("core", "ped_splash_in_huge", p, s)
-	if out then Fx.once("exp_core", "exp_water", p, s)
-	elseif speed > 15 then Fx.once("veh_core", "veh_splash_in_large", p, s) end
-end
 function FlightFx.land(pos, strength)
 	FlightFx.stop_all()
 	if not pos or not cool("land", 0.3) then return end
@@ -92,7 +114,7 @@ function FlightFx.land(pos, strength)
 		local p = {pos[1], pos[2], w}
 		if tier == "light" then Fx.once("core", "obj_splash_in", p, 1.0)
 		elseif tier == "heavy" then Fx.once("core", "ped_splash_in_huge", p, clamp(s, 1, 2))
-		else Fx.once("veh_core", "veh_splash_in_large", p, 2.0) Fx.once("exp_core", "exp_water", p, 1.0) end
+		else Fx.once("veh_core", "veh_splash_in_large", p, 2.0) end
 		return tier
 	end
 	Fx.once("core", "debris_dust", pos, tier == "light" and 0.7 or 1.2 * s)
@@ -119,7 +141,7 @@ function FlightFx.boom(pos, dir)
 end
 function FlightFx.stop_all()
 	end_blow()
-	Fx.keep("ffx_wash", nil)
-	Fx.keep("ffx_skim", nil)
+	end_kick()
+	wake = nil
 end
 return FlightFx

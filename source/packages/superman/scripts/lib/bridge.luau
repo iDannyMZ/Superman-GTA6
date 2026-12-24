@@ -1,8 +1,8 @@
 --!nocheck
 local Bridge = {}
 local NAMES = {"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez", "sm_er", "sm_ed",
-	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key", "sm_fov",
-	"sm_gore", "sm_cut", "sm_cutn", "sm_cutr",
+	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key", "sm_fov", "sm_dial",
+	"sm_gore", "sm_cut", "sm_cutn", "sm_cutr", "sm_sea", "sm_beam", "sm_hp", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4",
 	"sm_ok", "sm_cn", "sm_cv", "sm_ck", "sm_gn", "sm_gv", "sm_gk", "sm_vw",
 	}
 for i = 1, 12 do table.insert(NAMES, "sm_m" .. i) end
@@ -12,6 +12,9 @@ Bridge.POWERS, Bridge.FLYING, Bridge.HEAT, Bridge.EYES, Bridge.CHARGE, Bridge.HU
 Bridge.HAIR, Bridge.LOOK = 65536, 131072
 Bridge.FREE = 262144
 Bridge.CHEST, Bridge.LEFT = 524288, 1048576
+Bridge.WAKE = 2097152
+Bridge.RAY = 4194304
+Bridge.BLAST = 8388608
 Bridge.MODES = {ground = 0, hover = 1, fly = 2, fast = 3, hyper = 4, dive = 5}
 Bridge.RING, Bridge.FLASH, Bridge.BOOM, Bridge.COLUMN, Bridge.NIB, Bridge.NIB_LOOP = 1, 2, 3, 4, 5, 6
 local H = {}
@@ -56,15 +59,19 @@ end
 function Bridge.publish(ped, st)
 	register()
 	local mode = Bridge.MODES[st.mode] or 0
-	Bridge.beat = ((Bridge.beat or 0) + 1) % 1000000
-	set(ped, "sm_ver", Bridge.VERSION + Bridge.beat // 5 * 100)
 	set(ped, "sm_flags", st.flags + mode * 4096)
 	if st.target then
 		set(ped, "sm_tx", st.target[1] * 100) set(ped, "sm_ty", st.target[2] * 100) set(ped, "sm_tz", st.target[3] * 100)
 	end
+	for name, e in pairs({sm_e = st.who or false, sm_c = st.caller or false}) do
+		local who = type(e) == "string" and #e == 16 and buffer.fromstring(e)
+		for i = 1, 4 do set(ped, name .. i, who and buffer.readi32(who, i * 4 - 4) or 0) end
+	end
 	set(ped, "sm_spd", st.kmh or 0)
 	set(ped, "sm_val", (st.val or 0) * 1000)
 	set(ped, "sm_laser", st.laser or 1)
+	set(ped, "sm_dial", st.dial or 0)
+	set(ped, "sm_hp", st.hp or 0)
 	set(ped, "sm_fov", st.fov or 0)
 	local e = table.remove(queue, 1)
 	if e then
@@ -76,6 +83,8 @@ function Bridge.publish(ped, st)
 end
 function Bridge.menu(ped, st, key, pick)
 	register()
+	Bridge.beat = ((Bridge.beat or 0) + 1) % 1000000
+	set(ped, "sm_ver", Bridge.VERSION + Bridge.beat // 5 * 100)
 	set(ped, "sm_mkey", key) set(ped, "sm_pick", pick) set(ped, "sm_mtop", st.top)
 	if st.head % 2 == 1 then for i, v in ipairs(st.vals) do set(ped, "sm_m" .. i, v) end end
 	set(ped, "sm_menu", st.head)

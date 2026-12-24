@@ -6,13 +6,16 @@ A Superman mod for Grand Theft Auto VI. Single player only.
 
 ## What you can do
 
-- Levitate, fly fast and go hyper speed, in and out of water
-- Launch into the sky and dive into the ground
-- Punch, and lock on to people and cars
-- Heat vision with three laser types: burn, slice and blast
-- Grab and throw people, bodies and cars
-- Change keys, speeds, forces, field of view and volume in the in-game menu
-
+- Levitate, fly fast and go up to 1200 mph, in and out of water
+- Launch into the sky, crash into the ground and break it
+- Run at super speed on foot
+- Punch, and lock on to people and cars, by hand or automatically
+- Heat vision with four laser types: burn, slice, blast and auto-aim heads
+- Grab, carry and throw people, bodies and cars
+- Rip drivers and pilots out of cars, planes and helicopters, and take them over
+- People run in fear and call the police. Stop the caller in time
+- Be invincible, or play with Super HP: 10,000 health, an HP bar and slow healing
+- Change keys, controller buttons, speeds, forces, field of view and volume in the in-game menu
 ## You need
 
 Install these first and make sure they work. They are not included.
@@ -25,7 +28,7 @@ Install these first and make sure they work. They are not included.
 1. If you have an older version of this mod, delete it first (see [Remove](#remove)).
 2. Close the game.
 3. Download the zip from [Releases](https://github.com/iDannyMZ/Superman-GTA6/releases/latest) and unpack it.
-4. Copy its two folders, `packages` and `mods`, into the `VODKA` folder inside your game folder. Say yes when Windows asks to merge folders.
+4. Copy its two folders, `packages` and `mods`, into the folder with `vodka.exe`. In the launcher: Mods, Open folder, then one folder up. Say yes when Windows asks to merge folders.
 5. Start the game. The menu opens by itself. Choose **Powers** to become Superman.
 
 **Using larp-more-better (0.8.1)?** Use its `bin` folder (the one with `larp.exe`) instead of the `VODKA` folder. This has not been tried in the game yet, so please report how it goes.
@@ -44,14 +47,26 @@ All of them can be changed in the menu, under Keys.
 | Right click | Grab / let go |
 | Middle click | Lock on (person or car) |
 | 1 | Heat vision (hold) |
-| 2 | Glowing eyes |
-| 3 | Laser type: burn, slice, blast |
-| B | Smash / launch (hold) / dive |
+| 3 | Laser type: burn, slice, blast, auto-aim heads |
+| 5 | Car: driver out / get in (choose what it does under Combat) |
 | Space (double tap) | Take off / drop |
+| Space (hold, on the ground) | Launch into the sky |
 | Space / Ctrl | Fly up / down |
-| Shift | Fast, again for hyper speed |
+| Shift | Faster with every press, up to five times. On foot: double tap for super speed |
 | Z | Freelook |
 | W A S D | Move |
+
+Every controller button can be changed too, under Controller. The buttons it comes with are listed in the README.txt of the download.
+
+## Other mods
+
+The mod works beside other VISE and ViceHook mods.
+
+- Two mods on one key: change ours in the menu, under Keys or Controller.
+- Before you use another mod's teleport or noclip, land and turn the powers off.
+- Another mod's god mode ends when you turn the powers off with **Invincible** on. Turn it on again there.
+
+The README.txt in the download says what to do if something does not start.
 
 ## Settings
 

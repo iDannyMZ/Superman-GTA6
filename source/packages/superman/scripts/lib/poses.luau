@@ -14,18 +14,21 @@ local STATES = {
 	launch = {clip = own("launch"), once = true, blend_in = 0.10, blend_out = 0.12, bones = {}},
 	fast = {clip = own("fly"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
 	hyper = {clip = own("fly"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
-	dive = {clip = own("fly"), flat = true, rate = LOOP, blend_in = 0.25, blend_out = 0.12, bones = {}},
 	brake = {clip = own("brake"), once = true, blend_in = 0.12, blend_out = 0.35, bones = {}},
+	fall = {clip = {"gameplay@behaviors@falling@loops", "vertical_up"}, blend_in = 0.3, blend_out = 0.15, bones = {}},
 	land = {clip = own("land"), once = true, blend_in = 0.08, blend_out = 0.30, bones = {}},
-	carry = {clip = own("hold"), rate = LOOP, blend_in = 0.2, bones = {}},
-	throw = {clip = own("throw"), once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
-	throw_foot = {clip = own("throw_foot"), once = true, bones = {}},
+	carry = {clip = own("hold2"), rate = LOOP, blend_in = 0.2, bones = {}},
+	throw = {clip = own("throw2"), once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
+	throw_car = {clip = own("heave"), once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
+	throw_car_foot = {clip = own("heave_foot"), once = true, bones = {}},
+	throw_foot = {clip = own("throw_foot2"), once = true, bones = {}},
 	tackle = {clip = own("tackle"), flat = true, rate = LOOP, blend_in = 0.18, bones = {}},
 	drag = {clip = own("drag"), flat = true, once = true, blend_in = 0.15, bones = {}},
 	jab1 = {clip = own("jab1"), flat = true, once = true, blend_in = 0.08, blend_out = 0.15, bones = {}},
 	jab2 = {clip = own("jab2"), flat = true, once = true, blend_in = 0.08, blend_out = 0.15, bones = {}},
 	snap = {clip = own("snap"), once = true, blend_in = 0.15, blend_out = 0.3, bones = {}},
-	lift = {clip = own("lift"), rate = LOOP, blend_in = 0.25, bones = {}},
+	lift = {clip = own("holdup"), rate = LOOP, blend_in = 0.25, bones = {}},
+	run = {clip = own("run"), blend_in = 0.15, blend_out = 0.2, bones = {}},
 }
 local JASON = "gameplay@melee@unarmed@chr_jason@"
 local ONCE = {
@@ -36,7 +39,19 @@ function Poses.flat(state)
 	return d ~= nil and d.flat == true
 end
 Poses.enabled = true
+function Poses.run(v)
+	local ok, there = pcall(vise.anim.has_dict_loaded, "superman_run")
+	local d = STATES.run
+	d.clip = ok and there == true and own("run") or {"gameplay@locomotion@male_character@jason@jog@standing@sprint@stance_neutral", "move"}
+	d.rate = 1.066 * math.clamp(v / 7.5, 1, 2.4)
+end
 local CLIP_S = 6.4667
+function Poses.at(h, state)
+	local d = STATES[state]
+	if not (d and d.clip) then return end
+	local ok, at = pcall(vise.native.call, "ENTITY::GET_ENTITY_ANIM_CURRENT_TIME", "h,u32,u32->f32", h, vise.joaat(d.clip[1]), vise.joaat(d.clip[2]))
+	return ok and type(at) == "number" and (at - (d.phase or 0)) * CLIP_S or nil
+end
 function Poses.add(name, looped, file, from)
 	STATES[name] = {clip = own(file or name), once = not looped, blend_in = 0.1, blend_out = 0.2, rate = looped and LOOP or nil, phase = from and from / CLIP_S, bones = {}}
 end
@@ -64,9 +79,39 @@ local function turns(pid, bones, ttl)
 		end
 	end
 end
+Poses.turns = turns
+local function gone(h, c, out, left)
+	vise.timer.after(out * 1000 + 150, function()
+		if playing and playing[1] == c[1] and playing[2] == c[2] then return end
+		local ok, on = pcall(vise.anim.is_playing, h, c[1], c[2])
+		if not (ok and on == true) then return end
+		vise.log("superman: " .. c[2] .. " still held him: stopped again")
+		pcall(vise.anim.stop, h, c[1], c[2], out)
+		if left > 0 then gone(h, c, out, left - 1) end
+	end)
+end
+local shown = {{"superman_throw_foot2", "superman_throw_foot2"}}
 local function stop_clip(h)
-	if playing and h then pcall(vise.anim.stop, h, playing[1], playing[2], playing_out) end
+	if playing and h then
+		pcall(vise.anim.stop, h, playing[1], playing[2], playing_out)
+		gone(h, playing, playing_out, 5)
+	end
 	playing = nil
+end
+local idle_t, look_t = nil, 0
+function Poses.free(h, t, idle)
+	if not idle then idle_t = nil return end
+	idle_t = idle_t or t
+	if t - idle_t < 0.6 or math.abs(t - look_t) < 0.3 then return end
+	look_t = t
+	if playing then stop_clip(h) current = nil end
+	for _, c in ipairs(shown) do
+		local ok, on = pcall(vise.anim.is_playing, h, c[1], c[2])
+		if ok and on == true then
+			vise.log("superman: " .. c[2] .. " was left on him: taken off")
+			pcall(vise.anim.stop, h, c[1], c[2], 0.2)
+		end
+	end
 end
 function Poses.apply(h, pid, state, blend, phase)
 	current, look = state, {at = look.at}
@@ -77,11 +122,18 @@ function Poses.apply(h, pid, state, blend, phase)
 		stop_clip(h)
 		if want and h then
 			local ok, r = pcall(vise.anim.play, h, want[1], want[2], {loop = not d.once, hold_last_frame = d.once,
-				blend_in = blend or d.blend_in or 0.25, blend_out = d.blend_out or 0.25, rate = d.rate, start_phase = phase or d.phase, auto_request = true,
+				blend_in = blend or d.blend_in or 0.25, blend_out = d.once and (d.blend_out or 0.25) or 1.5, rate = d.rate, start_phase = phase or d.phase, auto_request = true,
 				ik_flags = vise.anim.ik_flags and vise.anim.ik_flags.DISABLE_LEG_IK or nil})
 			vise.log(string.format("superman: clip %s/%s -> %s %s", want[1], want[2], tostring(ok),
 				type(r) == "table" and tostring(r.status) or tostring(r)))
-			if ok and type(r) == "table" and r.status ~= "unavailable" then playing, playing_out = want, d.blend_out or 0.25 end
+			if ok and type(r) == "table" and r.status ~= "unavailable" then
+				playing, playing_out = want, d.blend_out or 0.25
+				if string.sub(want[1], 1, 9) == "superman_" then
+					for i = #shown, 1, -1 do if shown[i][1] == want[1] then table.remove(shown, i) end end
+					table.insert(shown, want)
+					if #shown > 8 then table.remove(shown, 1) end
+				end
+			end
 		end
 	end
 	if d then turns(pid, d.bones, 0) end
