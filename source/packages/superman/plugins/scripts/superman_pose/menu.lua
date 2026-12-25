@@ -1,4 +1,7 @@
 local Def = require("menudef")
+local Lang = require("lang")
+local T = Lang.text
+Def.T = T
 local M = {}
 local floor, min, max = math.floor, math.min, math.max
 local OX, OY, W = 37, 26, 390
@@ -11,9 +14,9 @@ local BACK, EDGE, CAP, DARK = 0x0B1322F6, 0x44516EFF, 0x1D2940FF, 0x131B2DFF
 local PIC = {head = vh.texture("menu_head.png"), icons = vh.texture("menu_icons.png")}
 local ICONS = {"powers", "star", "plane", "shield", "camera", "keyboard", "globe", "eye", "person", "fist", "slider", "list",
 	"key", "play", "speaker", "aim", "gauge", "back", "pad"}
-local ICON = {p_abil = "star", p_flight = "plane", p_combat = "shield", p_screen = "camera", p_keys = "keyboard", p_pad = "pad", p_heat = "eye",
-	invincible = "shield", super_hp = "shield", hp_bar = "shield", destruction = "fist", speed = "plane", fast_speed = "gauge", hyper_speed = "gauge", up_speed = "plane", super_speed = "gauge", run_speed = "gauge", solid = "shield",
-	fov = "camera", crosshair = "aim", hud = "gauge", units = "gauge", volume = "speaker", heat_mode = "eye", target_who = "aim", target_by = "aim", auto_lock = "aim", punch_force = "fist", car_force = "fist", throw_speed = "gauge",
+local ICON = {language = "globe", p_abil = "star", p_flight = "plane", p_combat = "shield", p_screen = "camera", p_keys = "keyboard", p_pad = "pad", p_heat = "eye",
+	invincible = "shield", super_hp = "shield", hp_bar = "shield", army = "star", six_now = "star", chatter = "speaker", destruction = "fist", speed = "plane", flight = "plane", fast_speed = "gauge", hyper_speed = "gauge", up_speed = "plane", super_speed = "gauge", run_speed = "gauge", solid = "shield",
+	fov = "camera", crosshair = "aim", hair_color = "aim", hud = "gauge", units = "gauge", volume = "speaker", heat_mode = "eye", target_who = "aim", target_by = "aim", auto_lock = "aim", punch_force = "fist", car_force = "fist", throw_speed = "gauge",
 	toggle = "powers", num = "slider", choice = "list", key = "key", pad = "pad", act = "play", page = "star"}
 local AT = {}
 for i, n in ipairs(ICONS) do AT[n] = i - 1 end
@@ -82,8 +85,43 @@ local function read_pad(fresh, now)
 	if hit then sent = true end
 	return hit
 end
+local ARC = {}
+for i = 0, 4 do ARC[i + 1] = {1 - math.cos(i * math.pi / 8), 1 - math.sin(i * math.pi / 8)} end
+local function ring(x, y, w, h, rx, ry)
+	rx, ry = min(rx, w / 2), min(ry, h / 2)
+	local xy = {}
+	for c = 1, 4 do
+		for i = 1, 5 do
+			local a = ARC[c % 2 == 1 and i or 6 - i]
+			local px, py = a[1] * rx, a[2] * ry
+			xy[#xy + 1] = (c == 1 or c == 4) and x + px or x + w - px
+			xy[#xy + 1] = c < 3 and y + py or y + h - py
+		end
+	end
+	return xy
+end
+function M.round(x, y, w, h, from, to, rx, ry, lx, ly)
+	if w <= 0 or h <= 0 then return end
+	local xy = ring(x, y, w, h, rx, ry)
+	if lx then
+		local q = ring(x + lx, y + ly, w - 2 * lx, h - 2 * ly, max(0, rx - lx), max(0, ry - ly))
+		for i = 1, #xy, 2 do
+			local j = (i + 1) % #xy + 1
+			vh.draw.poly({xy[i], xy[i + 1], xy[j], xy[j + 1], q[j], q[j + 1], q[i], q[i + 1]}, from)
+		end
+		return
+	end
+	vh.draw.poly(xy, from)
+	if not to or to == from then return end
+	for n = 1, 12 do
+		local part = {}
+		for i = 1, #xy, 2 do part[i], part[i + 1] = max(xy[i], x + w * n / 13), xy[i + 1] end
+		vh.draw.poly(part, to & 0xFFFFFF00 | floor((to & 255) / (13 - n)))
+	end
+end
 local function box(x, y, w, h, from, to, r, line)
-	vh.draw.gradient((OX + x) * Z, (OY + y) * U, w * Z, h * U, from, to or from, true, (r or 0) * U, (line or 0) * U)
+	r = r or 0
+	M.round((OX + x) * Z, (OY + y) * U, w * Z, h * U, from, to, r * Z, r * U, line and line * Z, line and line * U)
 end
 local function rect(x, y, w, h, col) vh.draw.rect((OX + x) * Z, (OY + y) * U, w * Z, h * U, col) end
 local widths, widths_z = {}, nil
@@ -104,15 +142,19 @@ local function text(s, x, y, size, col, align, most, font)
 	vh.draw.text(s, (OX + x) * Z, (OY + y - size / 2) * U, size * U, col, align or 0, font or 0)
 end
 local function lines(s, x, y, size, col, most)
-	local cut
+	local a, b
 	if wide(s, size) > most then
-		for at in s:gmatch("() ") do if not cut or wide(s:sub(1, at - 1), size) <= most then cut = at end end
+		for at in s:gmatch(s:find("[\xE3-\xE9]") and Lang.LETTER or "() ") do
+			local head = type(at) == "number" and s:sub(1, at - 1) or (a or "") .. at
+			if a and wide(head, size) > most then break end
+			a, b = head, s:sub(type(at) == "number" and at + 1 or #head + 1)
+		end
 	end
-	if not cut then return text(s, x, y, size, col, 0, most) end
-	text(s:sub(1, cut - 1), x, y - 10, size, col, 0, most) text(s:sub(cut + 1), x, y + 10, size, col, 0, most)
+	if not b or b == "" then return text(s, x, y, size, col, 0, most) end
+	text(a, x, y - 10, size, col, 0, most) text(b, x, y + 10, size, col, 0, most)
 end
 local function spaced(s, x, y, size, col, gap)
-	for c in s:gmatch(".") do text(c, x, y, size, col) x = x + wide(c, size) + gap end
+	for c in s:gmatch(Lang.LETTER) do text(c, x, y, size, col) x = x + wide(c, size) + gap end
 end
 local function icon(n, x, y, size, gold)
 	if PIC.icons then
@@ -137,17 +179,17 @@ local function value(row, v, y, on, waiting)
 		box(RIGHT - 118 + 80 * k - 5, y - 5, 10, 10, on and GOLD or GREY, nil, 5)
 		text(tostring(floor(row.speed and v * Def.SPEED[unit] + 0.5 or v)), RIGHT, y, 19, col, 2, 32)
 	elseif kind == "choice" then
-		local s = row.options[v] or "?"
+		local s = T(row.options[v] or "?")
 		if on then text("\u{203A}", RIGHT, y - 1, 24, GOLD, 2) end
 		text(s, RIGHT - 12, y, 19, col, 2, 134)
 		if on then text("\u{2039}", RIGHT - 18 - min(134, wide(s, 19)), y - 1, 24, GOLD, 2) end
 	elseif kind == "key" then
-		local s = on and waiting and "press a key..." or Def.key_name(v)
+		local s = on and waiting and T("press a key...") or Def.key_name(v)
 		local w = max(24, wide(s, 17) + 14)
 		box(RIGHT - w, y - 12, w, 24, on and 0x6B5426FF or CAP, nil, 5) box(RIGHT - w, y - 12, w, 24, on and GOLD or EDGE, nil, 5, 1)
 		text(s, RIGHT - w / 2, y, 17, col, 1)
 	elseif kind == "pad" then
-		local s = on and waiting and "press..." or Def.pad_name(v)
+		local s = on and waiting and T("press...") or Def.pad_name(v)
 		local w = max(24, min(130, wide(s, 16)) + 14)
 		box(RIGHT - w, y - 12, w, 24, on and 0x6B5426FF or CAP, nil, 5) box(RIGHT - w, y - 12, w, 24, on and GOLD or EDGE, nil, 5, 1)
 		text(s, RIGHT - w / 2, y, 16, v == 0 and not (on and waiting) and DIM or col, 1, 130)
@@ -192,13 +234,14 @@ function M.draw(get, now, put)
 	box(0, 0, W, tall, BACK, nil, 14)
 	if PIC.head then vh.draw.image(PIC.head, OX * Z, OY * U, W * Z, HEAD * U, 1) end
 	box(0, 0, W, tall, EDGE, nil, 14, 1)
-	spaced("POWER CONTROL", 81, 32, 14.5, 0xE8C878FF, 1.9)
+	spaced(T("POWER CONTROL"), 81, 32, 14.5, 0xE8C878FF, 1.9)
 	text(Def.NAME, 80, 57, 43, CREAM, 0, nil, 1)
-	text("by " .. Def.AUTHOR, LEFT, 108, 17, 0xE6EAF4FF)
+	text(T("by %s"):format(Def.AUTHOR), LEFT, 108, 17, 0xE6EAF4FF)
 	box(322, 95, 43, 26, 0xFFFFFF14, nil, 13) box(322, 95, 43, 26, 0xE8A0A0A0, nil, 13, 1)
-	text("v" .. vh.mod.version:gsub("%.0$", ""), 343.5, 108, 16, CREAM, 1, 38)
+	text("v" .. vh.mod.version, 343.5, 108, 15, CREAM, 1, 39)
 	for i, c in ipairs({GOLD, 0xC8283AFF, 0x2A4FA8FF}) do rect((i - 1) * 130, HEAD, 130, 3, c) end
-	spaced(def.title, LEFT, 169, 14.5, DIM, #def.title > 20 and 0.8 or 1.9)
+	local title = T(def.title)
+	spaced(title, LEFT, 169, 14.5, DIM, utf8.len(title) > 20 and 0.8 or 1.9)
 	text(cur .. " / " .. #rows, RIGHT + 3, 169, 15, GREY, 2)
 	local want = LIST + max(0, min(shown - 1, cur - top - 1)) * high
 	bar_y = bar_y and bar_y + (want - bar_y) * 0.4 or want
@@ -209,7 +252,7 @@ function M.draw(get, now, put)
 		local row, y = rows[top + i], LIST + (i - 0.5) * high
 		local on = top + i == cur
 		icon(ICON[row[1]] or ICON[row[3]], 36, y, 20, on)
-		text(row[2], 58, y, 20, on and WHITE or GREY, 0, ROOM_FOR[row[3]] or 255)
+		text(T(row[2]), 58, y, 20, on and WHITE or GREY, 0, ROOM_FOR[row[3]] or 255)
 		value(row, get("sm_m" .. i), y, on, waiting)
 	end
 	if #rows > Def.ROWS then
@@ -219,14 +262,21 @@ function M.draw(get, now, put)
 	end
 	local row = rows[cur]
 	rect(LEFT, foot + 12, 340, 1, 0x44516EB0)
-	if for_pad then text("The same one again: none. Wait: it stays as it was.", LEFT, foot + 58, 14, DIM, 0, 340) end
-	lines(for_pad and "Press a button, or hold one and press another." or waiting and "Press the new key or mouse button." or row and (row.speed and row.about .. ", in " .. Def.UNITS[unit] or row.about or row[3] == "key" and "Enter, then the new key. A key in use is swapped." or row[3] == "pad" and "Enter or A, then the button. One in use is swapped.") or "",
+	if for_pad then text(T("The same one again: none. Wait: it stays as it was."), LEFT, foot + 58, 14, DIM, 0, 340) end
+	lines(for_pad and T("Press a button, or hold one and press another.") or waiting and T("Press the new key or mouse button.") or row and (row.speed and T("%s, in %s"):format(T(row.about), Def.UNITS[unit]) or row.about and T(row.about) or row[3] == "key" and T("Enter, then the new key. A key in use is swapped.") or row[3] == "pad" and T("Enter or A, then the button. One in use is swapped.")) or "",
 		LEFT, foot + (for_pad and 34 or 40), 16, GREY, 340)
 	local x, y = LEFT, foot + 81
-	for _, k in ipairs(waiting and {{"Esc", "Cancel"}} or by_pad and {{"D-pad", "Move, change"}, {"A", "Select"}, {"B", page == 1 and "Close" or "Back"}} or {{"W S", "Move"}, {"A D", "Change"}, {"Enter", "Select"}, {false, page == 1 and "Close" or "Back"}}) do
+	local out = page == 1 and T("Close") or T("Back", "Back (to the page before)")
+	local hints = waiting and {{"Esc", T("Cancel")}} or by_pad and {{T("D-pad"), T("Move, change")}, {"A", T("Select")}, {"B", out}} or {{"W S", T("Move")}, {"A D", T("Change")}, {"Enter", T("Select")}, {false, out}}
+	local size, room = 14, 340 + 12
+	for _, k in ipairs(hints) do room = room - (k[1] and wide(k[1], 13) + 12 or 22) - 17 end
+	local all = 0
+	for _, k in ipairs(hints) do all = all + wide(k[2], 14) end
+	if all > room then size = 14 * room / all end
+	for _, k in ipairs(hints) do
 		x = cap(k[1], x, y) + 5
-		text(k[2], x, y, 14, GREY)
-		x = x + wide(k[2], 14) + 12
+		text(k[2], x, y, size, GREY)
+		x = x + wide(k[2], 14) * size / 14 + 12
 	end
 	return true
 end

@@ -148,7 +148,8 @@ function Wreck.setup(o)
 		return {spots = out, cuts = cuts, air = air, blade = math.max(5, hi[1]), heli = has.rotor, engines = n, lo = lo, hi = hi}
 	end
 	local function unsmoke(C) if C.smoke then o.fx.stop(C.smoke) C.smoke = nil table.remove(smokes, table.find(smokes, C)) end end
-	function Wreck.clear() for _, C in pairs(cars) do unsmoke(C) end end
+	local unready
+	function Wreck.clear() unready() for _, C in pairs(cars) do unsmoke(C) end end
 	local function car(e)
 		local t = o.now()
 		local C = cars[e]
@@ -248,6 +249,25 @@ function Wreck.stop() for key in pairs(trying) do vise.storage.set(key, "ok") en
 		if i and i > 0 and not is_off(e, name) and may_cut(name) then snap_at(e, i, false) end
 	end
 	local function snap_soon(e, name) vise.timer.after(100, function() if exists(e) then snap(e, name) end end) end
+	local function blades(e)
+		local hub, disc = bone(e, o.h32("rotor_main")), bone(e, o.h32("rotor_main_disc"))
+		local at = hub and hub > 0 and disc and disc - hub > 3 and o.bone_at(e, hub)
+		if not at or not may_cut("blades") then return false end
+		local far, out, long = 1, {}, false
+		for i = hub + 1, disc - 1 do
+			local p = o.bone_at(e, i)
+			out[i] = p and dist(p, at) or 0
+			far = math.max(far, out[i])
+		end
+		local n = 0
+		for i = hub + 3, disc - 1 do
+			if out[i] > far * 0.7 then
+				if long and snapped(e, i - 2) ~= true then snap_at(e, i - 2, false) n += 1 end
+				long = true
+			end
+		end
+		return n > 0
+	end
 	local function tell_cut(e, name)
 		if (said["cut " .. name] or 0) >= 3 then return end
 		tell("cut " .. name, e, string.format("%s cut, parts off %s before, now", name, tostring((count(e)))), function()
@@ -303,7 +323,9 @@ function Wreck.stop() for key in pairs(trying) do vise.storage.set(key, "ok") en
 			by_part()
 			if s.kind == "lamp" then o.fx.once("veh_core", "veh_light_smash_clear", at, 1.0) end
 			if s.kind == "prop" then part_state(e, name, hash("PropellerBreakOffThreshold"), true, o.me(), 0) end
-			if off and s.kind == "bumper" then snap(e, s.part) elseif off and s.kind ~= "lamp" then snap_soon(e, s.part) end
+			if off and s.kind == "bumper" then snap(e, s.part) elseif off and s.part == "rotor_main" then
+				vise.timer.after(100, function() if exists(e) and not is_off(e, s.part) and not blades(e) then snap(e, s.part) end end)
+			elseif off and s.kind ~= "lamp" then snap_soon(e, s.part) end
 			if s.part == "rotor_main" then group_state(e, ROTORS, ROTOR_OFF, true, o.me(), 0) end
 			tell(s.kind, e, s.part .. " broken, its damage", function() return hurt(e, name) end)
 			if s.kind == "rotor" or s.kind == "wing" then lost(e, C) elseif s.kind == "prop" then check_power(e, C) end
@@ -314,61 +336,71 @@ function Wreck.stop() for key in pairs(trying) do vise.storage.set(key, "ok") en
 		if C.engines > 0 and bare(e) then smoke(e, C) end
 		tell("body", e, string.format("body %.2f worse, bonnet's damage", much), function() return hurt(e, hash("bonnet")) end)
 	end
-	local HARD, hard, dents = {{4000, 14}, {8000, 18}, {15000, 22}}, 1, 0
-	local BALL, HIGH = vise.mm3_64("prop_am_camera_action_01a"), 40
+	local PRESS, HOLDS = 28, 0.05
+	local BALL, HIGH, dents = vise.mm3_64("prop_am_camera_action_01a"), 40, 0
 	local spawn = careful("VISE::_CREATE_OBJECT", "u64,v3,b->i32")
-	local heavy, heavy_ok = careful("OBJECT::SET_OBJECT_PHYSICS_PARAMS", "h,f32,f32,v3,v3,f32,f32,f32->")
 	local apart, wake = careful("ENTITY::SET_ENTITY_NO_COLLISION_ENTITY", "h,h,b->"), careful("PHYSICS::ACTIVATE_PHYSICS", "h->")
-	local bend = V("_SET_VEHICLE_DEFORMATION_SCALE", "h,f32->")
-	local bent, soft = V("_GET_VEHICLE_PERMANENT_DEFORMATION", "h->f32"), V("SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED", "h,b->")
-	local function dent(e, at, dir)
-		local q, to = o.offset(e, at), o.offset(e, {at[1] + dir[1], at[2] + dir[2], at[3] + dir[3]})
-		local x, y, z, t0 = at[1], at[2], at[3] + HIGH, o.now()
-		if not (q and to) or (spawn(BALL, x, y, z, true) or 0) == 0 then return end
-		local function world(k)
-			return o.nat("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", e, q[1] + (to[1] - q[1]) * k, q[2] + (to[2] - q[2]) * k, q[3] + (to[3] - q[3]) * k)
-		end
-		local function throw(b)
-			o.nat("ENTITY::SET_ENTITY_VISIBLE", "h,b->", b, false)
-			local function gone() if exists(b) then o.nat("OBJECT::DELETE_OBJECT", "buf->", buffer.fromstring(b)) end end
-			if not exists(e) or o.now() - t0 > 0.5 then return gone() end
-			local ax, ay, az = world(-0.35)
-			local bx, by, bz = world(0.65)
-			local vx, vy, vz = o.nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", e, -1)
-			if not (ax and bx and vx) then return gone() end
-			soft(e, true)
-			bend(e, 10.0)
-			o.nat("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", b, true, true, false)
-			local was, kg, speed = bent(e), HARD[hard][1], HARD[hard][2]
-			apart(b, o.me(), false)
-			heavy(b, kg, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1)
-			if not heavy_ok() then return gone() end
-			o.nat("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", b, ax, ay, az, false, false, false, 0.0)
-			wake(b)
-			o.nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", b, vx + (bx - ax) * speed, vy + (by - ay) * speed, vz + (bz - az) * speed)
-			vise.timer.after(110, function()
-				local px, py, pz = o.nat("ENTITY::GET_ENTITY_COORDS", "h,b->v3", b, true)
-				local rest = px and o.offset(e, {px, py, pz})
-				gone()
-				if not exists(e) then return end
-				o.nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", e, vx, vy, vz)
-				Wreck.hold(e)
-				local now = bent(e)
-				dents += 1
-				if dents <= 12 then vise.log(string.format("superman: dent %d, %d kg at %d m/s: bent %s, now %s, the prop %.2f m on (0.35: at its side)", dents, kg, speed, tostring(was), tostring(now), rest and dist(rest, {q[1] - (to[1] - q[1]) * 0.35, q[2] - (to[2] - q[2]) * 0.35, q[3] - (to[3] - q[3]) * 0.35}) or -1)) end
-				if was and now and now - was < 0.001 then hard = math.min(hard + 1, #HARD) end
-			end)
-		end
+	local dim = careful("GRAPHICS::REMOVE_PARTICLE_FX_IN_RANGE", "v3,f32->")
+	local bent = V("_GET_VEHICLE_PERMANENT_DEFORMATION", "h->f32")
+	local ball, asked = nil, -9
+	local function solid(b, on) o.nat("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", b, on, on, false) end
+	local function put(b, x, y, z) o.nat("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", b, x, y, z, false, false, false, 0.0) end
+	function Wreck.ready(at)
+		if ball and exists(ball) or o.now() - asked < 1 then return end
+		ball, asked = nil, o.now()
+		local x, y, z, t0 = at[1], at[2], at[3] + HIGH, asked
+		if (spawn(BALL, x, y, z, true) or 0) == 0 then return end
 		local function look()
 			for _, mission in ipairs({true, false}) do
 				local b = o.nat("OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h", x, y, z, 6, BALL, 0, mission)
-				if exists(b) then return throw(b) end
+				if exists(b) then
+					ball = b
+					o.nat("ENTITY::SET_ENTITY_VISIBLE", "h,b->", b, false) solid(b, false)
+					return o.nat("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", b, true)
+				end
 			end
 			if o.now() - t0 < 6 then vise.timer.after(o.now() - t0 < 0.5 and 16 or 200, look) end
 		end
 		look()
 	end
-	function Wreck.strike(e, at, n, from, dir, flying)
+	function unready() if ball and exists(ball) then o.nat("OBJECT::DELETE_OBJECT", "buf->", buffer.fromstring(ball)) end ball = nil end
+	local function dent(e, C, q, dir, done)
+		local b = ball
+		local low = C.lo[3] + 0.5 * (C.hi[3] - C.lo[3])
+		local ax, ay, az = o.nat("ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS", "h,v3->v3", e, q[1], q[2], dir[3] < -0.7 and q[3] or math.min(q[3], low))
+		if not ax then return false end
+		local at = {ax, ay, az}
+		local px, py, pz = o.nat("ENTITY::GET_ENTITY_COORDS", "h,b->v3", e, true)
+		local vx, vy, vz = o.nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", e, -1)
+		local rx, ry, rz = o.nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", e, 2)
+		if not (b and exists(b) and px and vx and rx) then return false end
+		local t0, was = o.now(), bent(e)
+		apart(b, o.me(), false)
+		put(b, at[1] - dir[1] * 0.3, at[2] - dir[2] * 0.3, at[3] - dir[3] * 0.3)
+		solid(b, true) wake(e) apart(e, o.me(), true)
+		o.nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", e, -dir[1] * PRESS, -dir[2] * PRESS, -dir[3] * PRESS)
+		local function press()
+			apart(e, o.me(), true)
+			dim(at[1], at[2], at[3], 1.5)
+			local x, y, z = o.nat("ENTITY::GET_ENTITY_COORDS", "h,b->v3", e, true)
+			local came = x and -((x - px) * dir[1] + (y - py) * dir[2] + (z - pz) * dir[3]) or 9
+			if came < 0.6 and o.now() - t0 < HOLDS then return vise.timer.after(1, press) end
+			if exists(b) then solid(b, false) put(b, at[1], at[2], at[3] + HIGH) end
+			if not exists(e) then return end
+			put(e, px, py, pz + 0.1)
+			o.nat("ENTITY::SET_ENTITY_ROTATION", "h,v3,i32,b->", e, rx, ry, rz, 2, true)
+			for ms = 0, 160, 40 do vise.timer.after(ms, function() dim(at[1], at[2], at[3], 1.5) end) end
+			o.nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", e, vx, vy, vz)
+			o.nat("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", "h,v3->", e, 0, 0, 0)
+			Wreck.hold(e)
+			done({vx, vy, vz})
+			dents += 1
+			if dents <= 12 then vise.timer.after(600, function() if exists(e) then vise.log(string.format("superman: dent %d, came %.2f m, %.2f %.2f %.2f on it, panels to %.2f: bent %s, now %s", dents, came, q[1], q[2], q[3], low, tostring(was), tostring(bent(e)))) end end) end
+		end
+		vise.timer.after(1, press)
+		return true
+	end
+	function Wreck.strike(e, at, n, from, dir, flying, done)
 		local C = car(e)
 		Wreck.calm(e, true)
 		local was = level(e, C)
@@ -377,7 +409,8 @@ function Wreck.stop() for key in pairs(trying) do vise.storage.set(key, "ok") en
 		if not at or bare(e) then panels(e, C, 0.1) end
 		local q = (at or from) and o.offset(e, at or from)
 		if not q then return end
-		if at and dir and not flying then dent(e, at, dir) end
+		local falls = C.air and o.nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", e) == true
+		local dented_in = at and dir and not flying and not falls and dent(e, C, q, dir, done)
 		if not at then for i = 1, 3 do q[i] = math.clamp(q[i], C.lo[i], C.hi[i]) end end
 		local near, far = nil, math.huge
 		local panel, off, dented = nil, math.huge, false
@@ -397,6 +430,7 @@ function Wreck.stop() for key in pairs(trying) do vise.storage.set(key, "ok") en
 		if near and not C.gone[near] and bare(e) then break_off(e, C, near, false, at or from) end
 		if n >= 3 then smoke(e, C) end
 		tell("blow", e, string.format("blow %d, engine health %.2f before, %.2f asked, now", n, was, C.level), function() return bare(e) and "none, no parts" or health(e) end)
+		return dented_in
 	end
 	function Wreck.is_heli(e)
 		local model = o.nat("ENTITY::GET_ENTITY_MODEL", "h->u64", e)

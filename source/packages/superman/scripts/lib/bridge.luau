@@ -1,8 +1,8 @@
 --!nocheck
 local Bridge = {}
 local NAMES = {"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez", "sm_er", "sm_ed",
-	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key", "sm_fov", "sm_dial",
-	"sm_gore", "sm_cut", "sm_cutn", "sm_cutr", "sm_sea", "sm_beam", "sm_hp", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4",
+	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key", "sm_fov", "sm_cam", "sm_dial",
+	"sm_gore", "sm_cut", "sm_cutn", "sm_cutr", "sm_sea", "sm_lng", "sm_beam", "sm_shell", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4",
 	"sm_ok", "sm_cn", "sm_cv", "sm_ck", "sm_gn", "sm_gv", "sm_gk", "sm_vw",
 	}
 for i = 1, 12 do table.insert(NAMES, "sm_m" .. i) end
@@ -14,7 +14,13 @@ Bridge.FREE = 262144
 Bridge.CHEST, Bridge.LEFT = 524288, 1048576
 Bridge.WAKE = 2097152
 Bridge.RAY = 4194304
+Bridge.FREELOOK = 268435456
+Bridge.CARRY = 1073741824
+Bridge.CUT = 536870912
 Bridge.BLAST = 8388608
+Bridge.HELD = 134217728
+Bridge.COPS = 67108864
+Bridge.ARMY = 33554432
 Bridge.MODES = {ground = 0, hover = 1, fly = 2, fast = 3, hyper = 4, dive = 5}
 Bridge.RING, Bridge.FLASH, Bridge.BOOM, Bridge.COLUMN, Bridge.NIB, Bridge.NIB_LOOP = 1, 2, 3, 4, 5, 6
 local H = {}
@@ -71,7 +77,9 @@ function Bridge.publish(ped, st)
 	set(ped, "sm_val", (st.val or 0) * 1000)
 	set(ped, "sm_laser", st.laser or 1)
 	set(ped, "sm_dial", st.dial or 0)
+	set(ped, "sm_hpb", st.hp_at or 0)
 	set(ped, "sm_hp", st.hp or 0)
+	set(ped, "sm_cam", st.cam or 0)
 	set(ped, "sm_fov", st.fov or 0)
 	local e = table.remove(queue, 1)
 	if e then

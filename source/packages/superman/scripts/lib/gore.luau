@@ -119,10 +119,19 @@ function Gore.setup(o)
 		c[part] = true
 		return true
 	end
-	function Gore.again(e)
+	function Gore.again(e, later)
 		local c = taken[e]
 		if not c or Gore.halved(e) then return end
-		for part, gun in pairs(c) do if part == "head" then explode(e, gun) else ask(e, part, {}) end end
+		if later then c.late = true vise.timer.after(450, function() if exists(e) then Gore.again(e) end c.late = nil end) return end
+		for part, gun in pairs(c) do if part == "late" then continue end if part == "head" then explode(e, gun) else ask(e, part, {}) end end
+		if c.head and not c.late then
+			c.late = true
+			local function pop(left)
+				if exists(e) then explode(e, c.head) end
+				if left > 0 and exists(e) then vise.timer.after(700, function() pop(left - 1) end) else c.late = nil end
+			end
+			vise.timer.after(450, function() pop(2) end)
+		end
 	end
 	function Gore.part_at(e, p, whole)
 		local at = head_at(e)

@@ -1,0 +1,14 @@
+{
+  "schema": "vise.mod.v1",
+  "id": "superman",
+  "name": "SuperGTA",
+  "version": "1.2.0",
+  "entry": "scripts/main.luau",
+  "load_order": 0,
+  "plugins": [
+    "plugins/superman_fov.asi",
+    "plugins/superman_gore.asi",
+    "plugins/superman_guard.asi",
+    "plugins/superman_view.asi"
+  ]
+}

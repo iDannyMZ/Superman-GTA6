@@ -3,7 +3,6 @@ local Fx = require("@/fx")
 local NibFx = require("@/nibfx")
 NibFx.fx = NibFx.fx or Fx
 local FlightFx = {}
-local BLOW_MS = 500
 local SKIM_HEIGHT = 4
 local SKIM_SPEED = 15
 local JET_HEIGHT, JET_SPEED = 20, 30
@@ -36,8 +35,6 @@ local function surface(pos, hag)
 	if w and (not g or w > g - 0.05) then return "water", w, pos[3] - 1 - w end
 	if g then return "ground", g, hag end
 end
-local blow = nil
-local function end_blow() if blow then Fx.stop(blow.id) blow = nil end end
 local wake = nil
 function FlightFx.wake() return wake end
 local KICK, KICK_BACK, KICK_SIZE = "veh_boat_prop_med", 1.3, 1
@@ -80,10 +77,6 @@ function FlightFx.tick(ped, pos, vel, mode, height_above_ground)
 	local hs = math.sqrt(vel[1] * vel[1] + vel[2] * vel[2])
 	local kind, z, h = surface(pos, height_above_ground)
 	local at = kind and {pos[1], pos[2], z}
-	if blow and Fx.move then
-		local d, r = blow.dir, blow.rot
-		Fx.move(blow.id, pos[1] + d[1] * 3, pos[2] + d[2] * 3, pos[3] + d[3] * 3, r[1], r[2], r[3])
-	end
 	if kind == "water" and h > -1 and hs >= SKIM_SPEED and h < (hs >= JET_SPEED and JET_HEIGHT or SKIM_HEIGHT) then
 		wake = {at[1] - vel[1] / hs * 10, at[2] - vel[2] / hs * 10, z}
 		spray(at, vel, hs)
@@ -127,20 +120,7 @@ function FlightFx.land(pos, strength)
 	end
 	return tier
 end
-function FlightFx.boom(pos, dir)
-	if not pos then return end
-	end_blow()
-	dir = dir or {0, 1, 0}
-	local ahead = {pos[1] + dir[1] * 3, pos[2] + dir[2] * 3, pos[3] + dir[3] * 3}
-	local rot = Fx.stand({-dir[1], -dir[2], -dir[3]})
-	local id = Fx.loop_at("veh_core", "veh_air_downwash_water", ahead, 1.4, nil, rot)
-	if not id then return end
-	local b = {id = id, dir = dir, rot = rot}
-	blow = b
-	vise.timer.after(BLOW_MS, function() if blow == b then end_blow() end end)
-end
 function FlightFx.stop_all()
-	end_blow()
 	end_kick()
 	wake = nil
 end

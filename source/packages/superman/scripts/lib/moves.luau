@@ -53,9 +53,11 @@ local function punch(name, file, from, at, secs, arm, power, up)
 		{at, function(M) F().blow(M.target, {M.dir[1], M.dir[2], up}, power) end}}}
 end
 Moves.PUNCHES = {
-	punch("p_left", "s_heavy", 0.92, 0.26, 0.68, 0.95, 1.6, 0), punch("p_uppercut", "s_uppercut", 0.05, 0.22, 0.85, 0.50, 1.6, 1.0),
-	punch("p_cross", "s_jumppunch", 0.56, 0.22, 0.62, 0.85, 1.6, 0), punch("p_backfist", "s_backspin", 0.66, 0.25, 0.61, 0.70, 1.7, 0),
+	punch("p_right", "s_heavyright", 0.92, 0.26, 0.68, 0.95, 1.6, 0), punch("p_cross", "s_jumppunch", 0.56, 0.22, 0.62, 0.85, 1.6, 0),
+	punch("s_elbowspin", nil, nil, 0.35, Data.elbowspin.secs, 0.55, 1.6, 0),
+	punch("p_uppercut", "s_uppercut", 0, 0.19, 0.90, 0.55, 1.6, 1.0),
 }
+Moves.PUNCHES[3].path = Data.elbowspin
 Moves.CHARGE = {clip = "s_charge", path = {him = {{0, 0, 0}, {0, 0, -0.1}, {0, 0, -0.22}, {0, 0, -0.31}, {0, 0, -0.34}, {0, 0, -0.34}}}, secs = 99, marks = {}, tick = function(M, dt)
 	if M.t < 0.1 then return end
 	local feet = {}
@@ -80,8 +82,8 @@ Moves.CHARGE = {clip = "s_charge", path = {him = {{0, 0, 0}, {0, 0, -0.1}, {0, 0
 	end
 end}
 local HANDS = {"SKEL_L_Hand", "SKEL_R_Hand"}
-for _, s in ipairs(Moves.PUNCHES) do s.limbs = HANDS end
-for _, s in ipairs(Moves.PUNCHES) do s.quick = true end
+for _, s in ipairs(Moves.PUNCHES) do s.limbs, s.quick = HANDS, true end
+Moves.PUNCHES[3].limbs = {"SKEL_L_Forearm", "SKEL_R_Forearm", "SKEL_L_Hand", "SKEL_R_Hand"}
 Moves.SLAM = {clip = "slam", vic = "slammed", stay = true, tilt = -1 / 6, secs = 1.6, path = {vic = {{0, 0.86, -0.46}},
 	him = {{0, 0, 0}, {0, 0, -0.1}, {0, 0, -0.2}, {0, 0, -0.3}, {0, 0, -0.36}, {0, 0, -0.38}, {0, 0, -0.38}, {0, 0, -0.38}, {0, 0, -0.38}, {0, 0, -0.38},
 		{0, 0, -0.35}, {0, 0, -0.28}, {0, 0, -0.2}, {0, 0, -0.1}, {0, 0, 0}}},
@@ -130,8 +132,7 @@ local function finish()
 	if M.done then M.done(M) end
 end
 Moves.cancel = finish
-local TIP = {p_left = {-0.03, 0.12}, p_uppercut = {0.17, 0.84}, p_cross = {-0.20, 0.33}, p_backfist = {-0.43, 0.41},
-}
+local TIP = {p_right = {0.03, 0.12}, p_cross = {-0.20, 0.33}, s_elbowspin = {0, 0.40}, p_uppercut = {0.32, 0.45}}
 local function body(e) if exists(e) and F().body then return F().body(e) end end
 local DOWN = math.rad(65)
 local function lies(e)
@@ -168,7 +169,7 @@ local function meet(M, to, t, dt)
 	local car = nat("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", M.target) == true
 	local aim
 	if car then
-		aim = {M.side[1] - M.dir[1] * 0.1, M.side[2] - M.dir[2] * 0.1, math.abs(M.side[3] - f[3]) < 0.35 and f[3] or M.side[3]}
+		aim = {M.side[1] - M.dir[1] * 0.1, M.side[2] - M.dir[2] * 0.1, math.clamp(f[3], M.side[3] - 0.35, M.side[3] + 0.35)}
 	else
 		local a, b = body(M.target)
 		if not a then local at = coords(M.target) or M.at a, b = {at[1], at[2], at[3] - 0.1}, {at[1], at[2], at[3] + 0.6} end
@@ -186,7 +187,7 @@ local function meet(M, to, t, dt)
 	fix = plus(was, fix)
 	local far = math.sqrt(fix[1] ^ 2 + fix[2] ^ 2 + fix[3] ^ 2)
 	local got = F().walls and F().walls(M.pos, want) or want
-	if not M.low then got = Reach.clear(got, M.dir) end
+	if not M.low then got = Reach.clear(got, M.dir, {v[1] * dt, v[2] * dt, v[3] * dt}) end
 	local short = math.sqrt((got[1] - want[1]) ^ 2 + (got[2] - want[2]) ^ 2 + (got[3] - want[3]) ^ 2)
 	local free = short < 0.5 and not (F().between and F().between(me, aim, M.target))
 	want = got
@@ -273,11 +274,6 @@ end
 function Moves.start(ped, spec, target, place, done)
 	if Moves.now or not spec or not exists(ped) then return false end
 	if spec.vic and not (exists(target) and Carry.posable(target)) then return false end
-	local i = table.find(Moves.PUNCHES, spec)
-	if i then
-		Moves.load(Moves.PUNCHES[i % #Moves.PUNCHES + 1])
-		if not Moves.load(spec) then spec = Moves.PUNCHES[1] end
-	end
 	if Moves.load(spec) then return begin(ped, spec, target, place, done) end
 	Moves.now = {ped = ped, spec = spec, target = target, wait = 0, pos = place.pos, yaw = place.yaw, flying = place.flying, done = done}
 	return true
@@ -310,8 +306,10 @@ function Moves.tick(dt)
 	local left = spec.secs - t
 	local fade = math.clamp(left / OUT, 0, 1)
 	local p = spec.path and along(spec.path.him, t) or {0, 0, 0}
+	local on
 	if spec.lands and (not M.landed or (M.ride and exists(M.target))) then
 		step_in(M, dt)
+		on = M.vel and {M.vel[1] * dt, M.vel[2] * dt, M.vel[3] * dt}
 	elseif M.vel and M.flying then
 		local k = math.exp(-8 * dt)
 		M.vel = {M.vel[1] * k, M.vel[2] * k, M.vel[3] * k}
@@ -322,12 +320,12 @@ function Moves.tick(dt)
 		if want ~= now then M.lean = {now + math.clamp(want - now, -most, most), 0} end
 	end
 	if M.lift then p = plus(p, {0, 0, M.lift}) end
-	local base = mix(M.from, M.base, math.clamp(spec.vic and 1 + M.t / APPROACH or M.t / 0.2, 0, 1))
+	local base = mix(M.from, M.base, math.clamp(spec.vic and 1 + M.t / APPROACH or M.t / ((spec.lands or 1) < 0.2 and spec.lands - 0.1 or 0.2), 0, 1))
 	local to = plus(base, turned(M.yaw, {p[1], p[2], p[3] * fade}))
 	if M.fix then to = plus(to, M.fix) end
 	if spec.lands and not M.landed and t >= spec.lands then to, M.landed = meet(M, to, t, dt) end
 	M.pos = F().walls and F().walls(M.pos, to) or to
-	if spec.lands and not M.low then M.pos = Reach.clear(M.pos, M.dir) end
+	if spec.lands and not M.low then M.pos = Reach.clear(M.pos, M.dir, on) end
 	if spec.turn then M.spin = (M.spin or 0) + spec.turn * dt end
 	if Anchor.holding() then
 		if not M.flying and not M.pinned then nat("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", M.ped, false) end

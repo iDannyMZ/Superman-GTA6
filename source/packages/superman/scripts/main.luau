@@ -30,12 +30,13 @@ local function ground_fx(at, size, wet)
 	if size >= 2 then NibFx.play("rock_explode", g, 1) end
 end
 local DEFAULTS = {
-	powers = false, invincible = true, super_hp = false, hp_bar = true, destruction = true, hud = true, crosshair = true, pose = true,
+	powers = false, invincible = true, super_hp = false, hp_bar = true, army = true, chatter = true, destruction = true, hud = true, crosshair = true, pose = true,
 	speed = 25, fast_speed = 85, hyper_speed = 220, up_speed = 18, volume = 0.85, laser = 1, fov = 60,
 	punch_force = 150, car_force = 600, throw_speed = 70, explosion = 0, big_explosion = 0,
-	solid = true, super_speed = true, run_speed = 25, units = 1, dial_x = 22, dial_y = 98, dial_size = 100, cfg_ver = 5,
-	beam = 2, vehicle = 1,
-	heat_mode = 1, target_who = 1, target_by = 1, auto_lock = 1,
+	solid = true, fly_pose = 3, super_speed = true, run_speed = 25, units = 1, dial_x = 22, dial_y = 98, dial_size = 100, hp_x = 50, hp_y = 98, hair_color = 2, calls = true, cfg_ver = 7,
+	auto_menu = false,
+	laser_range = 10000, vehicle = 1,
+	heat_mode = 1, target_who = 1, target_by = 1, auto_lock = 1, language = 1,
 }
 DEFAULTS.hud = false
 local RESET = {[1] = {"explosion", "big_explosion"}}
@@ -234,6 +235,7 @@ local S = {
 	thrown = nil, dash = nil, dents = {}, hot = {}, cool = {}, taps = {}, peak_hp = 0, eyes_idx = nil, eye_try = 0,
 	draw = {}, flash = nil, aim = nil, aim_ent = nil, aim_t = 0, pose_state = nil, time = 0,
 }
+S.first = vise.storage.get("cfg") == nil
 local function now() return S.time end
 local function ready(name, sec)
 	if (S.cool[name] or 0) > S.time then return false end
@@ -263,7 +265,7 @@ local function push(h, f)
 	nat("ENTITY::APPLY_FORCE_TO_ENTITY_CENTER_OF_MASS", "h,i32,v3,u64,b,b,b->", h, 1, f[1], f[2], f[3], 0, false, true, false)
 end
 local function fire_on(h) nat("FIRE::START_ENTITY_FIRE", "h,f32,i32,i32->", h, 100.0, -1, 0) end
-local function explode_car(h) nat("VEHICLE::EXPLODE_VEHICLE", "h,b,b,h->", h, true, false, S.ped) end
+local function explode_car(h) S.loud = S.time nat("VEHICLE::EXPLODE_VEHICLE", "h,b,b,h->", h, true, false, S.ped) end
 local function freeze(h, on) nat("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", h, on) end
 local pedB = buffer.create(16)
 local function closest_ped(p, r, bodies)
@@ -385,7 +387,7 @@ local function aim(range, free)
 		above, prev = d, p[3]
 		n += 1
 		if n % 2 == 0 and d <= 120 then
-			local h = closest_ped(p, max(1.6, d * 0.03)) or closest_car(p, max(2.5, d * 0.04))
+			local h = S.whole(closest_ped(p, max(1.6, d * 0.03))) or closest_car(p, max(2.5, d * 0.04))
 			if h and free then People.add(h, S.time)
 			elseif h and S.sees(h) then
 				local c = coords(h)
@@ -499,6 +501,7 @@ local function protect(h, on)
 	nat("ENTITY::SET_ENTITY_PROOFS", "h,i32,b->", h, proof and 0xFF or 0, proof)
 	S.limp(h, not proof)
 end
+S.SHELL = 500
 S.SUPER, S.HEAL, S.max_hp = Def.SUPER, 200, careful("PED::GET_PED_MAX_HEALTH", "h->i32")
 function S.toughen(h, on, dt)
 	local p = S.reserve
@@ -515,6 +518,13 @@ function S.toughen(h, on, dt)
 		p = {h = h, left = S.SUPER, hp = hp, t = -99}
 		S.reserve = p
 		vise.log(string.format("superman: super HP on: %d in reserve, his own %d of %d", p.left, hp, full))
+	end
+	local shells = nat("DECORATOR::DECOR_GET_INT", "h,i32->i32", h, Bridge.h32("sm_shell")) or 0
+	local more = shells - (p.shells or shells)
+	p.shells = shells
+	if more > 0 and more < 4 then
+		p.left, p.t = max(0, p.left - S.SHELL * more), S.time
+		vise.log(string.format("superman: super HP: a shell, %d left in reserve", p.left))
 	end
 	if not S.shielded[h] and ready("blasts", 0.5) then nat("ENTITY::SET_ENTITY_PROOFS", "h,i32,b->", h, 4, true) end
 	if hp < p.hp then
@@ -871,7 +881,7 @@ function S.can_run(h, e, way)
 	return C.super_speed and not S.flying and abs(way[3]) < 3 and len(way) < 150 and not S.flies(e)
 		and len(Moves.reach.velocity(e)) < 15 and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) ~= true and S.swims(h) ~= true
 end
-local LAUNCH_S, BRAKE_S = 0.58, 0.95
+local LAUNCH_S, BRAKE_S = 0.58, 1.1
 S.TOP, S.GEARS = 536.4, 5
 S.CHARGE_S = 3.2
 S.new_cam = careful("CAMERA::CREATE_CAMERA", "u32,b->i32")
@@ -982,9 +992,10 @@ function S.righted(p, y, r)
 	for i = 1, 4 do q[i] = a[i] * m + b[i] * n * s end
 	return S.unquat(q)
 end
-local LIFT_S = 0.6
+local LIFT_S = 1.5
+S.EASE = 4.5
 S.LIFT = 1.3
-local function take_off(h, from_ground, charged)
+local function take_off(h, from_ground, charged, pose)
 	S.pos = coords(h)
 	if not S.pos then return end
 	if nat("PED::IS_PED_GETTING_INTO_A_VEHICLE", "h->b", h) == true then S.wake_hard(h, false, false) end
@@ -1031,7 +1042,7 @@ local function take_off(h, from_ground, charged)
 	else
 		S.vel = {0, 0, 0}
 	end
-	set_pose("hover", 0.45)
+	set_pose(pose or "hover", 0.75)
 end
 local function powers(on)
 	local h = S.ped
@@ -1093,7 +1104,8 @@ local function batter(e, dir, strength, ram)
 	S.dents[e] = n < CAR_HITS and n or nil
 	if n >= CAR_HITS then S.wreck.calm(e, false) return Carry.launch(e, S.ped, dir, 14 + 14 * strength, nil, true) end
 	local flies = not ram and S.flies(e)
-	S.wreck.strike(e, S.touch(e), n, S.me_at, norm(dir), flies)
+	local go
+	local pressed = S.wreck.strike(e, S.touch(e), n, S.me_at, norm(dir), flies, function(v) go(v) end)
 	if flies then
 		local v = add(Moves.reach.velocity(e), mul(dir, 3))
 		nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", e, v[1], v[2], v[3])
@@ -1105,7 +1117,8 @@ local function batter(e, dir, strength, ram)
 		if left > 0 then vise.timer.after(700, function() wear(left - 1) end) end
 	end
 	if not ram and n >= 2 then speed, lift = (14 + 14 * strength) * C.car_force / 600, nil end
-	Carry.launch(e, S.ped, dir, speed, function() wear(4) end, nil, lift)
+	function go(v) Carry.launch(e, S.ped, dir, speed, function() wear(4) end, nil, lift, v or not ram) end
+	if not pressed then go() end
 end
 function S.loosen(e)
 	if nat("PED::IS_PED_DEAD_OR_DYING", "h,b->b", e, true) ~= true then return end
@@ -1113,11 +1126,31 @@ function S.loosen(e)
 	S.relax(e) S.gore.again(e) kill(e)
 	return true
 end
+function Carry.stiffen(e, fresh)
+	nat("PED::RESURRECT_PED", "h->", e)
+	nat("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", e, false, false, false)
+	nat("PED::SET_PED_CAN_RAGDOLL", "h,b->", e, false)
+	nat("TASK::CLEAR_PED_TASKS_IMMEDIATELY", "h,b,b->", e, true, true)
+	if not fresh then S.gore.again(e, true) end
+end
 Carry.limp = function(e, stiff) if stiff then S.loosen(e) else S.relax(e) end end
+Carry.headless = function(e) S.gore.again(e) end
+function S.drop(e)
+	local n = 0
+	local function pull()
+		n += 1
+		if not exists(e) or Carry.held and Carry.held.e == e then return end
+		local v = Moves.reach.velocity(e)
+		if len(v) < 5 or (nat("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h,b->f32", e, true) or 0) < 0.9 then return end
+		nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", e, v[1], v[2], v[3] - 1.6)
+		if n < 14 then vise.timer.after(120, pull) end
+	end
+	vise.timer.after(100, pull)
+end
 function S.knock(e, dir, strength, bowled)
 	local k = 12 * strength * C.punch_force / 150
 	local lies = Moves.now and Moves.now.target == e and Moves.now.low
-	local v = {dir[1] * k, dir[2] * k, dir[3] * k + (lies and 3 or 1)}
+	local v = {dir[1] * k, dir[2] * k, min(dir[3] * k, 9) + (lies and 3 or 1)}
 	local flew, held = 0, ""
 	local function off(left)
 		if not exists(e) then return end
@@ -1127,8 +1160,8 @@ function S.knock(e, dir, strength, bowled)
 			flew = 0
 			if not limp then
 				S.relax(e)
-				if left == (lies and 6 or 3) and S.loosen(e) then held = ", was at rest"
-				elseif left == 5 then
+				if left == (lies and 12 or 6) and S.loosen(e) then held = ", was at rest"
+				elseif left == 10 then
 					nat("ENTITY::DETACH_ENTITY", "h,b,b->", e, true, true)
 					S.wake_up(e, true, false)
 				end
@@ -1136,14 +1169,16 @@ function S.knock(e, dir, strength, bowled)
 			if lies then Carry.wake(e) end
 			nat("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", e, v[1], v[2], v[3])
 		end
-		if flew < 2 and left > 0 then vise.timer.after(40, function() off(left - 1) end) return end
+		if flew < 3 and left > 0 then vise.timer.after(20, function() off(left - 1) end) return end
 		Carry.watch(e, S.ped, Moves.reach.velocity(e), not bowled)
+		S.drop(e)
 	end
-	off(8)
+	off(16)
 end
 local function hit(e, dir, strength, combat, blow, ram, calm)
 	if not exists(e) then return end
 	local struck = combat or blow or calm
+	S.crime_t, S.crime_e = S.time, e
 	local at = S.touch(e) or coords(e)
 	if is_ped(e) then
 		S.panic_t = S.time
@@ -1177,7 +1212,7 @@ S.PANIC, S.shock = 6, careful("EVENT::ADD_SHOCKING_EVENT_AT_POSITION", "i32,v3,f
 S.unpose = careful("PED::SET_PED_SHOULD_PLAY_IMMEDIATE_SCENARIO_EXIT", "h->")
 S.flee_from = careful("TASK::TASK_FLEE_COORD", "h,v3,i32,i64->")
 S.drive_off = careful("TASK::TASK_VEHICLE_MISSION_PED_TARGET", "h,h,h,i32,f32,u32,f32,f32,b->")
-S.told, S.BRAVE = {}, {[0xA49E591C] = true, [0xE3D976F3] = true, [0xF50B51B7] = true}
+S.told, S.BRAVE = {}, {[0xA49E591C] = true, [0xE3D976F3] = true, [0xF50B51B7] = true, [0xAD7B8C13] = true}
 function S.brave(e)
 	return S.BRAVE[nat("PED::GET_PED_RELATIONSHIP_GROUP_HASH", "h->u32", e) or 0] or nat("PED::IS_PED_IN_COMBAT", "h,h->b", e, S.ped) == true
 		or nat("ENTITY::IS_ENTITY_A_MISSION_ENTITY", "h->b", e) == true
@@ -1202,7 +1237,46 @@ S.scare = {
 }
 S.CALL_S, S.set_stars, S.stars = 9, careful("PLAYER::SET_PLAYER_WANTED_LEVEL", "h,i32->"), careful("PLAYER::GET_PLAYER_WANTED_LEVEL", "h->i32")
 S.caller = require("@/caller")
+S.send_police, S.spotted = careful("LAW::_SET_WANTED_CUSTOM_DISPATCH_RESPONSE", "h,u32,i32->"), careful("PLAYER::REPORT_POLICE_SPOTTED_PLAYER", "h,i32->")
+S.most_stars, S.allow_stars = careful("PLAYER::GET_MAX_WANTED_LEVEL", "->i32"), careful("PLAYER::_SET_MAX_WANTED_SCORE", "i32->")
+S.hunt, S.unhunt = careful("PLAYER::SET_WANTED_LEVEL_DIFFICULTY", "h,f32->"), careful("PLAYER::RESET_WANTED_LEVEL_DIFFICULTY", "h->")
+function S.six_now() S.allow_stars(20000) S.set_stars(S.ped, 6) vise.log("superman: six stars, from the menu") end
+S.reports, S.no_reports = careful("AUDIO::_SET_IS_POLICE_REPORTING_ENABLED", "b->"), careful("AUDIO::CANCEL_ALL_POLICE_REPORTS", "->")
+S.report_at = careful("AUDIO::_QUEUE_LAW_REPORT_LOCATION", "v3->b")
+S.give = careful("VISE::_GIVE_ITEM_TO_PED", "h,u32,i32->i32")
+function S.chatter()
+	if not S.ped then return end
+	if C.powers and C.chatter and not S.scanner then
+		S.scanner = true
+		vise.log("superman: police scanner given: " .. tostring(S.give(S.ped, 0xCBBC1170, 1)))
+	end
+	local on = not C.powers or C.chatter
+	if on == S.radio then return end
+	if S.radio == nil and not C.powers then return end
+	S.radio = on
+	S.reports(on)
+	if not on then S.no_reports() end
+	vise.log("superman: police chatter: " .. tostring(on))
+end
 S.caller.setup({careful = careful, nat = nat, exists = exists, coords = coords, h32 = Bridge.h32})
+function S.law(e, car)
+	local who = car and People.fn.driver(e) or not car and e
+	return who and nat("PED::GET_PED_RELATIONSHIP_GROUP_HASH", "h->u32", who) == 0xA49E591C and who or nil
+end
+function S.law_near(at, e)
+	if e and exists(e) then
+		local car = is_veh(e)
+		if (car or is_ped(e)) and S.law(e, car) then return true end
+	end
+	for x, v in pairs(People.list) do
+		if v.at and not v.dead and v.law ~= false and len(sub(v.at, at)) < 60 then
+			local who = S.law(x, v.car)
+			if who and People.fn.killed(who) == false then return true end
+			if not v.car then v.law = who ~= nil end
+		end
+	end
+	return false
+end
 function S.police(at)
 	S.caller.tick(S.time)
 	local c = S.call
@@ -1212,12 +1286,50 @@ function S.police(at)
 		c.not_again[c.who], c.who, c.t = true, nil, S.time + 2
 	end
 	if not ready("police", 0.25) then return end
-	if People.died(at, 60) and S.panic_t and not c then
+	local n = S.stars(S.ped) or 0
+	if S.heat then S.crime_t, S.crime_e = S.time, S.aim_ent or false end
+	if n < 2 and S.time - (S.crime_t or -9) < 1 and S.law_near(at, S.crime_e) then
+		S.set_stars(S.ped, 2)
+		S.spotted(S.ped, 0)
+		vise.log("superman: the police saw it, stars before: " .. n)
+		n = 2
+	end
+	if c and (n >= 2 or not C.calls) then
+		if c.who then S.caller.stop(S.time) end
+		S.call, c = nil, nil
+	end
+	if (n >= 6) ~= (S.six or false) then S.six, S.six_t = n >= 6, S.time end
+	local who = not S.six and 0 or C.army and (S.time - S.six_t) % 45 < 25 and 0x4734BDFF or 0x18B7D4A4
+	if who ~= (S.sent or 0) then
+		S.sent = who
+		S.send_police(S.ped, who, 0)
+		if S.six then S.spotted(S.ped, 0) end
+		vise.log("superman: sent after him: " .. (who == 0 and "the place's own" or who == 0x18B7D4A4 and "the city police" or "the military base"))
+	end
+	local any, dead = People.died(at, 120)
+	if S.flying or S.heat or any or n > (S.wanted or 0) then S.shown = S.time end
+	if (n > 0) ~= ((S.wanted or 0) > 0) then if n > 0 then S.hunt(S.ped, 1) else S.unhunt(S.ped) end end
+	S.wanted = n
+	if n >= 5 and S.time - (S.shown or -99) < 60 then
+		if ready("dispatch", 2) then S.spotted(S.ped, 0) end
+		if C.chatter and ready("radio", 20) then S.report_at(at[1], at[2], at[3]) end
+	end
+	local most = S.most_stars() or 5
+	if People.star(n, S.panic_t and dead or 0, most == 5 and 6 or most) then
+		if n == 5 then S.allow_stars(20000) end
+		S.set_stars(S.ped, n + 1)
+		vise.log("superman: more killed, stars now: " .. n + 1)
+	end
+	local loud = any and S.panic_t and S.time - (S.loud or -9) < 4
+	if People.heard(S.time, loud, n) then
+		S.set_stars(S.ped, 2)
+		vise.log("superman: killed with a blast, 2 stars without a call")
+	end
+	if C.calls and any and S.panic_t and not c and not loud then
 		c = {not_again = {}, t = S.time + 1.5}
 		S.call = c
 	end
 	if not c or S.time < c.t then return end
-	local n = S.stars(S.ped) or 0
 	if not c.who then
 		local seen = function(e) return not c.not_again[e] and People.fn.alive(e) and not S.brave(e) and nat("PED::IS_PED_RAGDOLL", "h->b", e) ~= true end
 		c.who, c.t = n < 2 and (People.witness(at, 25, seen) or People.witness(at, 45, seen) or People.witness(at, 90, seen)) or nil, S.time + S.CALL_S
@@ -1247,7 +1359,7 @@ local function in_front(h, dir, reach, bodies)
 	for _, d in ipairs({1.6, reach}) do
 		local p = add(at, mul(dir, d))
 		local b = bodies and closest_ped(p, 1.5, true)
-		local e = closest_ped(p, 1.5) or b and People.fn.dead(b) and b or closest_car(p, 2.5)
+		local e = S.whole(closest_ped(p, 1.5)) or b and People.fn.dead(b) and b or closest_car(p, 2.5)
 		if e then return e end
 	end
 end
@@ -1274,16 +1386,20 @@ local function feel(o)
 	o.knock, o.car_force = S.knock, C.car_force
 	o.on_hit = function(t, d, s)
 		if S.flies(t) or is_veh(t) and s < 2.4 then o.car_force = 0 end
-		hit(t, d, s, true) flash({255, 255, 255}, 0.09, 0.25)
+		hit(t, d, s, true)
 	end
 	return o
 end
 local function blow(h, e, smash)
-	S.blow = (S.blow or 0) + 1
-	local ok
-		calm()
-		if not smash then S.punch_i = S.strike(h, e, Moves.PUNCHES, S.punch_i) end
-		ok = Moves.start(h, Moves.PUNCHES[S.punch_i], e, here(h))
+	calm()
+	local spec
+	if not spec then
+		S.punch_i = S.strike(h, e, Moves.PUNCHES, S.punch_i)
+		spec = Moves.PUNCHES[S.punch_i]
+	end
+	Poses.right()
+	local ok = Moves.start(h, spec, e, here(h))
+	if ok and is_veh(e) then S.wreck.ready(coords(e)) end
 	vise.log("superman: " .. (ok and Moves.now.spec.clip or "no strike") .. " on a " .. (is_veh(e) and "car" or "person"))
 end
 function S.in_body(p, was, but)
@@ -1365,6 +1481,7 @@ local function arrive(h, dash)
 		blow(h, dash.e, dash.smash)
 	end
 end
+function S.throwing() return Carry.move() ~= nil or Carry.foot ~= nil end
 S.STEP_IN = 3
 local armed = careful("WEAPON::IS_PED_ARMED", "h,i32->b")
 S.fists = careful("WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH", "h->u32")
@@ -1383,19 +1500,22 @@ end
 local function punch(h)
 	local dir = cam()
 	S.again = nil
+	if S.throwing() then return end
 	local M = Moves.now
 	if M then
 		if not (M.spec.lands and not M.ride) then return end
 		if not M.landed then S.again = S.time return end
 		Moves.cancel()
 	end
-	if Carry.held then return (Carry.held.gentle and Carry.strike or Carry.throw)(dir, S.flying and S.vel or nil) end
+	local H = Carry.held
+	if H then return ((H.gentle or Carry.tackling and not H.body and not H.popped) and Carry.strike or Carry.throw)(dir, S.flying and S.vel or nil) end
 	local to = S.lock or S.beside and S.beside.e or S.look
 	if not (to and coords(to)) then
 		local flat = S.flying and dir or norm({dir[1], dir[2], 0})
 		to = not Poses.flat(S.pose_state) and not Carry.held and in_front(h, flat, 3) or select(2, aim(80)) or select(2, aim(300, true))
 		if not to then return end
 	end
+	to = S.whole(to)
 	if not (S.beside and S.beside.e == to) then Moves.reach.forget() end
 	local me = S.me_at or here(h).pos
 	local spot, yaw = Moves.reach.place(to, me, 1.0, nil, S.flying)
@@ -1472,7 +1592,12 @@ end
 local function face_camera(h)
 	if S.flying or S.steered then return end
 	local _, _, yaw = cam()
-	set_rot(h, 0, S.lock_yaw() or yaw)
+	yaw = S.lock_yaw() or yaw
+	local off = yaw - (S.faced or 0)
+	if S.pose_state ~= "laser" then S.stood = nil elseif S.stood and abs(math.atan2(sin(off), cos(off))) < 0.02 then return end
+	set_rot(h, 0, yaw)
+	S.faced = yaw
+	S.stood = S.pose_state == "laser"
 end
 Fx.scale = careful("GRAPHICS::SET_PARTICLE_FX_LOOPED_SCALE", "i32,f32->")
 Fx.evo = careful("GRAPHICS::SET_PARTICLE_FX_LOOPED_EVOLUTION", "i32,i32,f32->")
@@ -1522,13 +1647,13 @@ S.face_at = {0, 0}
 function S.face(h, to, dt)
 	local a = S.face_at
 	if not to and a[1] == 0 and a[2] == 0 then return end
-	local k = min(1, dt * 7)
+	local k = to and min(0.35, dt * 15) or min(1, dt * 6)
 	local head = to and head_at(h)
 	local up, fwd, left = head and tag_at(h, HEAD_TAG, 1, 0, 0), head and tag_at(h, HEAD_TAG, 0, 1, 0), head and tag_at(h, HEAD_TAG, 0, 0, 1)
 	if up and fwd and left then
 		local d = norm(sub(to, head))
 		local x, y, z = dot(d, sub(up, head)), dot(d, sub(fwd, head)), dot(d, sub(left, head))
-		a[1] = clamp(a[1] + k * math.deg(math.atan2(z, y)), -65, 65)
+		a[1] = clamp(a[1] + k * math.deg(math.atan2(z, y)), -80, 80)
 		a[2] = clamp(a[2] + k * math.deg(math.atan2(-x, math.sqrt(y * y + z * z))), -50, 50)
 	else
 		for i = 1, 2 do a[i] = abs(a[i]) < 1 and 0 or a[i] * (1 - k) end
@@ -1550,27 +1675,34 @@ function S.blast_wave(p, met)
 		end
 	end
 end
+S.all_riders = function(car) return People.fn.riders(car, 15) end
+S.BURN_S = 2
 local function heat_vision(h, dt)
 	S.blast_t = C.heat_mode == 3 and S.blast_t + dt or 0
 	local was = S.blast_lv
 	S.blast_lv = S.blast_t >= 3 and 1 or 0
 	if S.blast_lv > was then snd("laser_start_1", 0.9) end
 	face_camera(h)
-	local target, ent, landed, facing = aim(5000, true)
+	local target, ent, landed, facing = aim(C.laser_range, true)
 	if S.flying and (S.mode == "fast" or S.mode == "hyper") and S.lock and not S.gun and S.me_at and dot(sub(target, S.me_at), S.way[1]) < 0 then
 		target, ent, landed, facing = add(S.me_at, mul(S.way[1], 300)), nil, false, nil
 		S.aim, S.aim_ent, S.aim_hit, S.aim_n = target, nil, false, nil
 	end
 	local H = Carry.held
-	if H and H.ped and not H.gentle and not H.body then
+	local mine = H and H.ped and not H.gentle and not H.body
+	if not mine then S.held_face = nil else
 		local x, y, z = nat("PED::GET_PED_BONE_COORDS", "h,i32,v3->v3", H.e, 21030, 0, 0, 0)
-		if x then target, ent, landed = {x, y, z}, nil, true end
+		S.held_face = nil
+		if x then
+			target, ent, landed = {x, y, z}, nil, true
+			S.held_face = sub(target, (select(3, eyes(h))))
+		end
 		H.burnt = (H.burnt or 0) + dt
-		local cuts = C.heat_mode >= 2 and C.heat_mode <= 4
-		if H.burnt > (cuts and 0.15 or 1) then
-			Carry.release()
-			if C.heat_mode == 3 then S.sever(H.e, "all", (cam())) end
-			if not (cuts and S.sever(H.e, "head", (cam()))) then kill(H.e) end
+		if not H.popped and (C.heat_mode == 3 or H.burnt >= S.BURN_S) then
+			H.popped, H.body, H.gentle, H.died = true, true, nil, H.age
+			if not Carry.tackling then Carry.let_loose(H) S.relax(H.e) end
+			if not S.sever(H.e, "head", (cam())) then kill(H.e) end
+			vise.log(string.format("superman: lasered the head off the one he holds after %.1f s", H.burnt))
 		end
 	end
 	if C.heat_mode == 4 and not H and not (S.lock and not S.gun) then
@@ -1581,6 +1713,7 @@ local function heat_vision(h, dt)
 	end
 	local el, er, c = eyes(h)
 	S.beam_cut = false
+	S.beam_far = len(sub(target, (select(4, cam()))))
 	if not H then
 		local way = norm(sub(target, c))
 		local p, n, e = S.cast(add(c, mul(way, 0.05)), add(target, mul(way, 0.5)), h, {Anchor.object(), Carry.held and Carry.held.e})
@@ -1638,14 +1771,15 @@ local function heat_vision(h, dt)
 	local way = sub(target, c)
 	local far = len(way)
 	way = norm(way)
-	local lamp = c
-	if C.beam == 2 then lamp = add(c, {0, 0, -0.35}) end
-	light(add(lamp, mul(way, min(0.45, far))), outer[2], 2.2, 8)
-	for i = 1, 3 do light(add(lamp, mul(way, min(far, 40) * i / 4)), outer[2], 3, 2) end
+	local lamp = add(c, {0, 0, -0.35})
+	if far > 3.2 then light(add(lamp, mul(way, 2.8)), outer[2], 2.2, 8) end
+	for i = 1, 3 do local d = min(far, 40) * i / 4 if d > 1.6 then light(add(lamp, mul(way, d)), outer[2], 3, 2) end end
 	light(target, outer[2], 7 + 6 * S.blast_lv, (14 + 3 * sin(S.time * 31)) * (1 + S.blast_lv))
-	burn_at(landed and target or nil, c, not rotor and not (H and H.ped and not H.gentle and not H.body) and (not ent or is_veh(ent)), facing, ent)
+	burn_at(landed and target or nil, c, not rotor and not mine and (not ent or is_veh(ent)), facing, ent)
 	if not C.destruction and ent and not is_ped(ent) then return end
 	if C.heat_mode == 3 then
+		S.loud = S.time
+		if mine then return end
 		if ent and is_ped(ent) then
 			local dir = norm(sub(target, c))
 			S.sever(ent, "all", dir)
@@ -1669,12 +1803,17 @@ local function heat_vision(h, dt)
 		end
 		return
 	end
-	if ent and (C.heat_mode <= 2 or C.heat_mode == 4) and is_veh(ent) then return S.wreck.beam(ent, target, norm(sub(target, c)), dt, C.heat_mode == 2) end
+	local cuts = C.heat_mode == 2 or C.heat_mode == 5
+	local wrecks = ent and is_veh(ent)
+	if wrecks then return S.wreck.beam(ent, target, norm(sub(target, c)), dt, cuts) end
 	if ent and C.heat_mode ~= 1 then
 		local hs = S.hot[ent] or {t = 0}
 		S.hot[ent] = hs
 		hs.t, hs.seen = hs.t + dt, S.time
-		if C.heat_mode == 2 and is_ped(ent) then return S.cut_on(ent, hs, target, norm(sub(target, c)), 0) end
+		if cuts and is_ped(ent) then
+			if C.heat_mode == 5 and not S.wet(target) then Trail.body(ent) end
+			return S.cut_on(ent, hs, target, norm(sub(target, c)), 0)
+		end
 		if hs.done or hs.t < 0.15 then return end
 		hs.done = true
 		local dir = norm(sub(target, c))
@@ -1759,10 +1898,11 @@ function S.hop_tick(h)
 	if S.charge and S.charge_by == "key" and K.fly == 0x20 and (o.took or o.lost < 3) then block("INPUT_JUMP") end
 	if not S.hop_t then return end
 	local t = S.time - S.hop_t
-	if S.flying or t > 0.6 then
+	local at = coords(h)
+	if S.flying or t > 1.2 then
 		if not S.flying and not o.took then o.lost += 1 vise.log("superman: the game did not take the jump") end
 		S.hop_t = nil
-	elseif t > 0.05 and nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true then
+	elseif t > 0.05 and (nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true or at and o.z and at[3] > o.z + 0.15) then
 		if not o.took then o.took = true vise.log("superman: a tap of Space is still a jump") end
 		S.hop_t = nil
 	elseif t < 0.12 then press_next(0, vise.joaat("INPUT_JUMP"), 1.0) end
@@ -1841,9 +1981,53 @@ FlightFx.fireless = function() return S.ped and (nat("DECORATOR::DECOR_GET_INT",
 S.real = function(c) return exists(c) and nat("DECORATOR::DECOR_GET_INT", "h,i32->i32", c, Bridge.h32("sm_ver")) ~= 1 end
 People.near = careful("PED::GET_PED_NEARBY_PEDS", "h,buf,i32->")
 People.near_t, People.said = -1, 0
-People.fn = {driver = function(car)
+local function within(c, at)
+	local s = Moves.reach.size(c)
+	if s[2][2] - s[1][2] < 7.5 or s[2][3] - s[1][3] < 2.3 then return false end
+	local o = Trail.offset(c, at)
+	return o ~= nil and o[1] > s[1][1] + 0.3 and o[1] < s[2][1] - 0.3 and o[2] > s[1][2] + 0.3 and o[2] < s[2][2] - 0.3 and o[3] > s[1][3] and o[3] < s[2][3] - 0.35
+end
+function S.aboard(e)
+	local at = coords(e)
+	if not at then return nil end
+	if nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", e, false, false, false) == true then
+		local c = nat("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", e, false)
+		return exists(c) and c or nil
+	end
+	for c, v in pairs(People.list) do
+		if v.long and len(sub(v.at, at)) < 25 and exists(c) and within(c, at) then return c end
+	end
+	if nat("PED::IS_PED_ON_VEHICLE", "h,b->b", e, false) == true then
+		local _, _, c = S.cast(at, {at[1], at[2], at[3] - 2.5}, e, nil, 2)
+		if c and is_veh(c) and within(c, at) then return c end
+	end
+	return nil
+end
+function S.whole(e)
+	if not e or is_veh(e) then return e end
+	local c = S.aboard(e)
+	if c and ready("aboard_said", 5) then vise.log("superman: somebody in a vehicle: it is taken, not them; on a seat: " .. tostring(nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", e, false, false, false))) end
+	return c and S.real(c) and c or e
+end
+People.fn = {whole = S.whole, long = function(c)
+	local s = Moves.reach.size(c)
+	local l = (s[2][2] - s[1][2]) / 2
+	if l < 3.75 then return nil end
+	local x, y, z = nat("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", c)
+	return x and mul({x, y, z}, l - 1.5) or nil
+end, driver = function(car)
 	local e = nat("VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", car, -1)
 	return e and exists(e) and e or nil
+end, riders = function(car, last)
+	local all = {}
+	for i = -1, last or 2 do
+		local e = nat("VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", car, i)
+		if e and exists(e) and e ~= S.ped then table.insert(all, e) end
+	end
+	return all
+end, killed = function(e)
+	if not exists(e) then return nil end
+	return nat("PED::IS_PED_DEAD_OR_DYING", "h,b->b", e, true) == true
 end, find = closest_ped, peds = function(now)
 	if now - People.near_t < 0.25 and now >= People.near_t then return nil end
 	People.near_t = now
@@ -1873,17 +2057,17 @@ end, cars = function(now)
 	if (#cars > 0) ~= (cars_n > 0) then cars_n = #cars vise.log("superman: cars near him: " .. #cars) end
 	return cars
 end, ride = function(e)
-	local v = nat("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", e, false)
-	return exists(v) and v or nil
+	return S.aboard(e)
 end, dead = function(e)
 	return nat("PED::IS_PED_DEAD_OR_DYING", "h,b->b", e, true) == true and nat("PED::IS_PED_HUMAN", "h->b", e) ~= false
-		and nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", e, false, false, false) ~= true
+		and not S.aboard(e)
 end, ground = ground_z, coords = coords, alive = function(e, car)
 	if car then return nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) ~= true and not (Carry.held and Carry.held.e == e) end
-	return Carry.posable(e) and nat("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", e, false, false, false) ~= true
+	return Carry.posable(e) and not S.aboard(e)
 end}
 for _, clip in ipairs(Moves.clips()) do Poses.add(clip) end
 for _, p in ipairs(Moves.PUNCHES) do if p.file then Poses.add(p.clip, false, p.file, p.from) end end
+Poses.add("s_elbowspin") Poses.add("p_left", false, "s_heavy", 0.92)
 Poses.add("s_charge", false, "s_charge", 2.35) Poses.STATES.s_charge.blend_in = 0.3
 Poses.STATES.s_charge.rate = 0.08
 Poses.add("s_slap") Poses.add("gentle", true, "carry") Poses.add("carried", true) Poses.add("flycarried", true)
@@ -1913,6 +2097,7 @@ local function lock_on()
 	if S.auto_off then S.auto_off = nil return end
 	local dir, _, _, cp = cam()
 	local e = S.look or People.look(cp, dir, S.me_at or cp, 0.35, 300, nil, true, S.sees, S.how()) or select(2, aim(300))
+	e = S.whole(e)
 	if e and (C.target_who == 1 or is_veh(e) == (C.target_who == 3)) and S.sees(e) then S.lock = e snd("glowingEyes_on", 1.5) end
 end
 local AUTO = {false, 2, 3, 1}
@@ -1921,14 +2106,20 @@ S.auto_tick = function(cp, dir)
 	local who = AUTO[C.auto_lock]
 	if not who then S.auto_off = nil end
 	if not who or S.auto_off or S.gun then S.lock, S.auto = nil, nil return end
+	if S.heat then
+		local at = S.lock and not S.freelook and S.lock_at
+		if at and dot(dir, norm(sub(at, cp))) < 0.7 then S.lock, S.lock_at, S.auto = nil, nil, nil end
+		return
+	end
 	if not ready("auto_lock", 0.2) then return end
 	local v = S.lock and People.list[S.lock]
-	if v and not v.dead and (S.heat or S.dash or Moves.now) then return end
+	if v and not v.dead and (S.dash or Moves.now) then return end
 	S.lock = People.look(cp, dir, S.me_at or cp, 0.6, 100, nil, true, S.sees, {who = who, by = C.target_by, alive = true, on = S.lock or false})
 	S.auto = S.lock
 end
 local function lock_tick()
 	if not S.lock then return end
+	if ready("aboard", 0.5) then S.lock = S.whole(S.lock) end
 	local at = S.lock ~= People.held and exists(S.lock) and coords(S.lock)
 	if not at or len(sub(at, S.me_at or at)) > 500 or not S.sees(S.lock) then S.lock, S.lock_at = nil, nil return end
 	S.lock_at = mark_at(S.lock) or at
@@ -1937,7 +2128,57 @@ local solid_at, solid_ok = careful("MISC::IS_POSITION_OCCUPIED", "v3,f32,b,b,b,b
 local function occupied(p, with_cars)
 	return solid_at(p[1], p[2], p[3] + 0.15, 0.45, true, with_cars, false, true, false, Anchor.object() or S.ped, false) == true
 end
+function S.damp(v, a, want, w, dt)
+	local out, acc, e = {}, {}, math.exp(-w * dt)
+	for i = 1, 3 do
+		local c = v[i] - want[i]
+		local t = (a[i] + w * c) * dt
+		out[i], acc[i] = want[i] + (c + t) * e, (a[i] - w * t) * e
+	end
+	return out, acc
+end
+function S.leans(r, u)
+	local function over(v, name, on, off) return v > (S.pose_state == name and off or on) and name end
+	return over(-r, "fast_left", 0.5, 0.18) or over(r, "fast_right", 0.5, 0.18) or over(u, "fast_up", 0.6, 0.15) or over(-u, "fast_down", 0.6, 0.15)
+end
+function S.fights(yaw, v)
+	if S.time - (S.fight_t or -99) >= S.MOOD_S then return nil end
+	local a, b = v[2] * cos(yaw) - v[1] * sin(yaw), v[1] * cos(yaw) + v[2] * sin(yaw)
+	local side = S.pose_state == "fight_left" or S.pose_state == "fight_right"
+	local want = abs(b) > abs(a) * (side and 0.8 or 1.25) and (b < 0 and "fight_left" or "fight_right") or a < 0 and "fight_back" or "fight_ahead"
+	return Poses.there(want) and want or nil
+end
+S.OTHER = {0x20, 0x46, 0x43, 0x09, 0x11, 0x45, 0x51, 0x52, 0x02}
+function S.stand(h)
+	local was = S.pose_state
+	if was and was ~= "laser" and was ~= "stance" then return end
+	local want
+	if S.heat then want = "laser" elseif S.time - (S.struck_t or -99) < S.MOOD_S and S.time > (S.stance_off or 0) then want = "stance" end
+	if want and (S.flying or S.steered or S.gun or S.charge or S.sprint or S.dash or S.hop_t or S.down() or S.dazed or S.arc or Carry.held or Carry.foot
+		or Moves.now or Driver.busy()) then want = nil end
+	if want == "stance" then
+		local other = false
+		for _, k in ipairs(S.OTHER) do other = other or key(k) end
+		for i in ipairs(Def.PAD) do other = other or S.pad_button(i) > 0.5 end
+		if other then S.stance_off, want = S.time + 1.5, nil end
+	end
+	if want and ((nat("ENTITY::GET_ENTITY_SPEED", "h->f32", h) or 0) > 0.6 or nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true or nat("PED::IS_PED_RAGDOLL", "h->b", h) == true
+		or S.swims(h) == true or not Poses.there(want)) then want = nil end
+	if want ~= was then set_pose(want, was == "laser" and (want and 0.4 or 0.45) or was and 0.3 or nil) end
+end
+function S.fly_cam(h, dir, far)
+	local skip, see = {Anchor.object() or false, Carry.held and Carry.held.e or false}, cam()
+	local keep = S.ray_ok and not S.cast(S.pos, add(S.pos, mul(see, -3.4)), h, skip, 83) and 200000 or 0
+	if not far or S.freelook then return keep > 0 and 501 + keep or 0 end
+	local back, near = 2.5, 0
+	if S.ray_ok then
+		local p = S.cast(S.pos, add(S.pos, mul(dir, -5.5 - back)), h, skip, 81)
+		if p then back, near = clamp(len(sub(p, S.pos)) - 5.5, 0, back), 1 end
+	end
+	return 1 + floor(clamp(S.roll * 0.2 / RAD, -15, 15) * 10 + 500.5) + 1000 * floor(back * 10 + 0.5) + 100000 * near + keep
+end
 local function flight(h, dt)
+	local smooth = true
 	local dir, _, yaw = cam()
 	if S.freelook and (not S.heat or S.lock and not S.gun) then dir, yaw = S.way[1], S.way[2] else S.way = {dir, yaw} end
 	local right = {cos(yaw), sin(yaw), 0}
@@ -1961,22 +2202,19 @@ local function flight(h, dt)
 	local ahead = f > 0.2 and not S.boost
 	if S.fast_tap then
 		S.gear, S.gear_wait = min(S.gear + 1, S.GEARS), S.time + 1
-		if S.rushed and S.time - S.rush_t >= LAUNCH_S then S.rush_t, S.hyper = S.time, false end
 	end
 	if ahead then S.gear_wait = 0 elseif S.time >= S.gear_wait then S.gear = 0 end
 	local fast = S.gear > 0 and ahead and not go
 	if not fast then S.rush_t, S.rushed = nil, false elseif not S.rush_t then S.rush_t = S.time end
 	if fast and Carry.held then S.rush_t = -LAUNCH_S end
 	local launching = fast and not Carry.held and S.time - S.rush_t < LAUNCH_S
-	if fast and not launching and not S.rushed then S.rushed = true if S.gear == 1 then FlightFx.boom(S.pos, dir) end end
+	if fast and not launching and not S.rushed then S.rushed = true end
 	if S.gear >= 2 and fast and not launching and not S.hyper then
 		S.hyper = true
 		snd("sonic_boom_v2", 1.2)
-		FlightFx.boom(S.pos, dir)
-		if C.destruction then boom(sub(S.pos, mul(dir, 6)), C.explosion, 0.6, true, 1.5) end
 	end
 	if not fast or S.gear < 2 then S.hyper = false end
-	local speed = launching and (S.rushed and S.reached or C.speed * 0.6) or S.hyper and C.hyper_speed + max(0, S.TOP - C.hyper_speed) * (S.gear - 2) / (S.GEARS - 2) or (fast and C.fast_speed or C.speed)
+	local speed = launching and (S.rushed and S.reached or smooth and C.speed + max(0, C.fast_speed - C.speed) * 0.3 or C.speed * 0.6) or S.hyper and C.hyper_speed + max(0, S.TOP - C.hyper_speed) * (S.gear - 2) / (S.GEARS - 2) or (fast and C.fast_speed or C.speed)
 	if not launching then S.reached = speed end
 	local want, there
 	if go then
@@ -1985,6 +2223,7 @@ local function flight(h, dt)
 		local d
 		want, d = Moves.reach.steer(go, S.pos, S.vel, dt, C.hyper_speed)
 		there = d < (go.door and 1.2 or 0.9) and not go.over
+		go.eta = d / max(len(S.vel), 1)
 		if go.door and d < 9 then S.see_door(Driver.side(go.e), dt) end
 	else
 		local hl = sqrt(f * f + sd * sd)
@@ -2001,10 +2240,14 @@ local function flight(h, dt)
 		else want = add(add(mul({-sin(yaw), cos(yaw), 0}, f * C.speed), mul(right, sd * C.speed * 0.6)), {0, 0, S.boost.v * (1 - x * x)}) end
 	end
 	local lt = S.lift_t and (S.time - S.lift_t) / LIFT_S
-	if lt and lt < 1 then want[3] += S.lift_by * math.pi / (2 * LIFT_S) * math.sin(math.pi * lt) else S.lift_t = nil end
+	if lt and lt < 1 then want[3] += S.lift_by * 12 * lt * (1 - lt) ^ 2 / LIFT_S else S.lift_t = nil end
 	if S.caught and (fast or go or len(S.vel) < 2) then S.caught = nil end
 	local k = 1 - math.exp(-(S.hyper and 6 or S.caught and 3 or 4) * dt)
-	S.vel = (go or S.boost) and want or lerp(S.vel, want, k)
+	if S.vel ~= S.flown or go or S.boost then S.acc = {0, 0, 0} end
+	if smooth and not (go or S.boost or S.caught) then
+		local v, to = len(S.vel), len(want)
+		S.vel, S.acc = S.damp(S.vel, S.acc, want, fast and to > v and 3 + 3 * v / to or (fast or v > C.speed * 1.2) and 5 + v / 200 or S.EASE, dt)
+	else S.vel = (go or S.boost) and want or lerp(S.vel, want, k) end
 	if S.hulled and (go or ready("hulled", 0.1)) then S.hulled = not go and S.in_body(S.pos, S.hulled) or nil end
 	if S.hulled then S.vel[3] = max(S.vel[3], 3) end
 	local rel = go and go.near and sub(S.vel, go.v) or S.vel
@@ -2016,6 +2259,7 @@ local function flight(h, dt)
 	local function met(n)
 		local into = -dot(S.vel, n)
 		if into > 0 then S.vel = add(S.vel, mul(n, into)) end
+		S.acc = add(S.acc, mul(n, max(0, -dot(S.acc, n))))
 		if n[3] < -0.3 then S.boost = nil end
 		if ram and into > 25 and abs(n[3]) < 0.6 and ready("wall", 0.6) then
 			S.smash(add(nextp, mul(n, -0.5)), n, into)
@@ -2047,10 +2291,14 @@ local function flight(h, dt)
 		S.jam = slow and not S.hulled and len(want) > 1 and len(sub(nextp, S.pos)) < len(want) * dt * 0.15 and (S.jam or 0) + dt or 0
 		if S.jam > 0.4 then S.jam, S.hulled = 0, S.in_body(S.pos) end
 	end
+	if C.solid and not ram and not S.hulled then for e, v in pairs(People.list) do
+		if v.car and v.at and len(sub(v.at, S.pos)) < 14 and not (go and go.door and go.e == e) and not (Carry.held and Carry.held.e == e)
+			and exists(e) and not S.wreck.is_air(e) and len(Moves.reach.velocity(e)) > 0.5 then nextp, S.vel = Moves.reach.shove(e, S.pos, nextp, S.vel, dt) end
+	end end
 	if C.destruction then for e, v in pairs(People.list) do
 		if v.car and v.at and len(sub(v.at, S.pos)) < 14 and not (go and go.door and go.e == e) then
 			if S.is_heli(e, v) and S.wreck.fly(e, S.pos, nextp) then
-				snd("laser_cut_metal", 1.8, nextp)
+				snd(pick({"hPunch_1", "hPunch_2"}), 1, nextp)
 				vise.log("superman: flew into a rotor: it snaps")
 			end
 		end
@@ -2142,7 +2390,7 @@ local function flight(h, dt)
 	end
 	S.pos = nextp
 	S.bob_w = (S.bob_w or 0) + (((spd < 2) and 1 or 0) - (S.bob_w or 0)) * min(1, dt * 1.2)
-	local bob = S.bob_w * (sin(S.time * 1.3) * 0.045 + sin(S.time * 2.9 + 1) * 0.015)
+	local bob = S.bob_w * (sin(S.time * 1.05) * 0.08 + sin(S.time * 1.9 + 1) * 0.02)
 	local how = MOVES[S.move_i or 1]
 	if how == "velocity" then
 		local at = coords(h)
@@ -2180,11 +2428,13 @@ local function flight(h, dt)
 	else mode = "hover" end
 	local was_flat = m == "fast" or m == "hyper"
 	if mode ~= m and not was_flat and mode ~= "fast" and S.time - (S.mode_t or 0) < 0.35 and m ~= "ground" then mode = m end
-	if go then S.brake_t = nil elseif was_flat and mode ~= "fast" and mode ~= "hyper" then S.brake_t = S.time end
+	if go then S.brake_t = nil elseif was_flat and mode ~= "fast" and mode ~= "hyper" then
+		S.brake_t, S.brake_hard = S.time, (m == "hyper" or f < -0.2) and Poses.there("brake2")
+	end
 	local thrown = Carry.facing()
 	local dy = (thrown and math.atan2(-thrown[1], thrown[2]) or go and go.yaw or (mode == "hover" or mode == "fly") and not (Carry.held and not Carry.held.ped) and S.lock_yaw() or yaw) - (S.yaw or yaw)
 	if dy > math.pi then dy -= 2 * math.pi elseif dy < -math.pi then dy += 2 * math.pi end
-	S.yaw = (S.yaw or yaw) + dy * min(1, dt * (thrown and 16 or 10))
+	S.yaw = (S.yaw or yaw) + dy * min(1, dt * (S.heat and 22 or thrown and 16 or smooth and fast and 7 or 10))
 	yaw = S.yaw or yaw
 	local turn = yaw - (S.last_yaw or yaw)
 	if turn > math.pi then turn -= 2 * math.pi elseif turn < -math.pi then turn += 2 * math.pi end
@@ -2192,6 +2442,7 @@ local function flight(h, dt)
 	local state
 	local low = g and S.pos[3] - g < 2.6
 	Carry.tackling = (Carry.held and Carry.held.ped and (mode == "fast" or mode == "hyper")) or false
+	Carry.lasered = Carry.tackling and S.heat and not Carry.held.gentle and not Carry.held.body and Poses.there("grablaser")
 	if Carry.move() then state = Carry.move()
 	elseif Carry.tackling and Carry.held.gentle then state = "flycarry"
 	elseif Carry.tackling and low and not S.over_water then
@@ -2207,27 +2458,41 @@ local function flight(h, dt)
 			H.popped = true
 			if not S.sever(H.e, "head", norm(S.vel)) then kill(H.e) end
 		end
-	elseif Carry.tackling then state = "tackle"
+	elseif Carry.tackling then state = Carry.lasered and "grablaser" or "tackle"
 	elseif Carry.held then state = Carry.held.gentle and "gentle" or Carry.held.ped and "carry" or "lift"
+	elseif S.dash and go and not (go.grab or go.door) and go.eta < 0.8 and Poses.there("strike") then state = "strike"
 	elseif launching then state = "launch"
 	elseif mode == "fast" or mode == "hyper" then
-		state = mode
-	elseif S.brake_t and S.time - S.brake_t < BRAKE_S then state = "brake"
-	else state = mode == "fly" and "move" or "hover" end
+		S.lean = C.fly_pose == 3 and S.leans(S.roll or 0, S.tilting and S.tilting[1] or 0) or nil
+		if S.lean and not Poses.there(S.lean) then S.lean = nil end
+		state = S.lean or mode
+	elseif S.heat and Poses.there(C.heat_mode == 3 and "laser_blast" or "laser_fly") then state = C.heat_mode == 3 and "laser_blast" or "laser_fly"
+	elseif S.brake_t and S.brake_hard and S.time - S.brake_t < 1.6 and (spd > 10 or S.time - S.brake_t < 0.6) then state = "brake2"
+	elseif S.brake_t and not S.brake_hard and S.time - S.brake_t < BRAKE_S then state = "brake"
+	else state = mode == "fly" and (S.fights(yaw, rel) or "move") or "hover" end
 	Carry.dragging = state == "drag"
 	S.blood_trail(Carry.dragging and {S.pos[1], S.pos[2], g + 0.03} or nil)
 	loop("drag1", Carry.dragging, 0.8)
 	local pitch_to, roll_to
-	if Poses.flat(state) or not C.pose then
+	if state == "strike" then pitch_to, roll_to = math.atan2(S.vel[3], hs), 0
+	elseif Poses.flat(state) or not C.pose then
 		pitch_to = spd > 4 and math.atan2(S.vel[3], hs) or 0
 		if not C.pose then pitch_to = (pitch_to - 90 * RAD) * clamp(spd / C.speed, 0, 1) end
-		roll_to = clamp(-turn / dt * 0.45, -1.2, 1.2)
+		S.turning = lerp({S.turning or 0, 0, 0}, {turn / dt, 0, 0}, 1 - math.exp(-8 * dt))[1]
+		roll_to = smooth and clamp(sd * 0.4 - S.turning * 0.7, -1.35, 1.35) or clamp(-turn / dt * 0.45, -1.2, 1.2)
 	else
 		pitch_to, roll_to = state == "launch" and 0 or clamp(math.asin(clamp((thrown or dir)[3], -1, 1)), -80 * RAD, 80 * RAD), 0
 	end
 	Carry.leans = C.pose and (thrown or Carry.held and not Carry.held.ped) and true or false
-	S.pitch += (pitch_to - S.pitch) * min(1, dt * (Carry.leans and 12 or 7))
-	S.roll = (S.roll or 0) + (roll_to - (S.roll or 0)) * min(1, dt * 5)
+	if smooth and not Carry.leans then
+		local at = {S.pitch, S.roll or 0, 0}
+		at, S.tilting = S.damp(at, S.tilting or {0, 0, 0}, {pitch_to, roll_to, 0}, S.heat and not Poses.flat(state) and 16 or 7, dt)
+		S.pitch, S.roll = at[1], at[2]
+	else
+		S.pitch += (pitch_to - S.pitch) * min(1, dt * (Carry.leans and 12 or 7))
+		S.roll, S.tilting = (S.roll or 0) + (roll_to - (S.roll or 0)) * min(1, dt * 5), nil
+	end
+	S.cam_way, S.flown = S.fly_cam(h, dir, smooth and (fast or Poses.flat(state))), S.vel
 	local p, y, r = S.righted(S.pitch, yaw, S.roll)
 	S.turned = {p, y, r}
 	if S.anchored then
@@ -2248,7 +2513,10 @@ local function flight(h, dt)
 	end
 	loop("fasterFlight_loop", mode == "hyper", 2)
 	loop("fastFlight_loop", mode == "fast", 0.8)
-	set_pose(state, state == "launch" and S.rushed and 0.2 or nil)
+	local soft = smooth and not Carry.held and (Poses.flat(state) and (S.pose_state == "launch" and 0.6 or 0.45) or (state == "brake" or state == "brake2") and 0.35
+		or (S.pose_state == "brake" or S.pose_state == "brake2") and 0.6 or state == "launch" and 0.2 or Poses.flat(S.pose_state) and 0.35
+			or (S.pose_state == "laser_fly" or S.pose_state == "laser_blast") and 0.55 or (state == "laser_fly" or state == "laser_blast") and 0.3)
+	set_pose(state, soft or state == "launch" and S.rushed and 0.2 or nil)
 	if there and S.dash and (Anchor.failed() or Anchor.ready() or S.time - (S.takeoff_t or 0) > 1) then
 		S.dash = nil
 		S.vel = add(go.v, mul(rel, 0.2))
@@ -2281,7 +2549,11 @@ function S.run_tick(h, dt, way, top)
 		s.yaw += by * min(1, dt * 12)
 	end
 	local f = {-sin(s.yaw), cos(s.yaw), 0}
-	if key(K.up) or key(0x20) or not busy() and S.pad_button(7) > 0.5 and S.pad_button(2) <= 0.5 then S.run_off({f[1] * min(s.v, 12), f[2] * min(s.v, 12), 4.5}) S.run_wait = S.time + 0.6 return s.v end
+	if key(K.up) or key(0x20) or not busy() and S.pad_button(7) > 0.5 and S.pad_button(2) <= 0.5 then
+		S.leap = {t = S.time, v = s.v, yaw = s.yaw}
+		S.run_off({f[1] * min(s.v, 12), f[2] * min(s.v, 12), 4.5}) S.run_wait = S.time + 0.6
+		return s.v
+	end
 	if not way and s.v < 7 then S.run_off(mul(f, s.v)) return s.v end
 	local skip = {Anchor.object() or false, Carry.held and Carry.held.e or false}
 	local to = add(s.pos, mul(f, s.v * dt))
@@ -2477,7 +2749,7 @@ vise.on_tick(function(dt)
 				vise.timer.after(10000, function() if exists(old) and (old ~= S.ped or not C.powers) then protect(old, false) S.toughen(old, false) end end)
 			end
 		end
-		if S.ped == nil and not Bridge.ran(h) then C.powers, S.greet = false, S.time end
+		if S.ped == nil and not Bridge.ran(h) then C.powers, S.greet = false, (S.first or C.auto_menu) and S.time or nil end
 		if S.ped == nil and C.powers and Bridge.was_flying(h)
 			and (nat("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h,b->f32", h, true) or 0) > 3 then
 			vise.timer.after(0, function() if not S.flying then take_off(h, false) end end)
@@ -2514,7 +2786,7 @@ vise.on_tick(function(dt)
 		if GameMenu.open or C.powers then S.greet = nil
 		elseif nat("CAMERA::IS_SCREEN_FADED_IN", "->b") ~= true or nat("DLC::GET_IS_LOADING_SCREEN_ACTIVE", "->b") == true
 			or nat("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS", "->b") == true then S.greet = S.time
-		elseif S.time - S.greet > 2 then S.greet = nil GameMenu.toggle() vise.log("superman: the game has started, menu open") end
+		elseif S.time - S.greet > 2 then S.greet = nil GameMenu.toggle() save() vise.log("superman: the game has started, menu open") end
 	end
 	local shown = GameMenu.open
 	GameMenu.tick(shown and Bridge.menu_key(h) or 0)
@@ -2549,6 +2821,8 @@ vise.on_tick(function(dt)
 		return
 	end
 	S.bridge_on = true
+	S.mood(h)
+	S.clips_there()
 	S.panic()
 	S.toughen(h, C.super_hp, dt)
 	if not C.invincible and S.guarded() ~= (S.shielded[h] or false) then protect(h, S.guarded()) end
@@ -2588,6 +2862,7 @@ vise.on_tick(function(dt)
 	S.view_look(h, dt)
 	local spd = 0
 	if in_car then
+		if S.pose_state == "stance" or S.pose_state == "laser" then set_pose(nil) end
 		S.shake_off(h)
 		S.view_off()
 		if S.woozy_t and S.time > S.woozy_t then S.steady(h) end
@@ -2605,30 +2880,43 @@ vise.on_tick(function(dt)
 			local dir, _, _, cp = cam()
 			People.held = Carry.held and Carry.held.e
 		People.tick(S.me_at or cp, dir, S.time, cp)
-			S.look = not S.gun and People.look(cp, dir, S.me_at or cp, C.target_by == 3 and 0.35 or 0.05, 300, nil, true, S.sees, S.how()) or nil
-			S.auto_tick(cp, dir)
+			local H = Carry.held
+			local taken = H and H.ped and not H.gentle and (H.act or S.heat or Carry.tackling)
+			if taken then S.lock, S.auto = nil, nil end
+			S.look = not S.gun and not taken and People.look(cp, dir, S.me_at or cp, C.target_by == 3 and 0.35 or 0.05, 300, nil, true, S.sees, S.how()) or nil
+			if not taken then S.auto_tick(cp, dir) end
 		end
 		lock_tick()
-		if pressed(K.lock) or pad_hit("lock") or (K.lock == KDEF.lock and pressed(0x30) and not S.taken(0x30)) then if not S.gun then lock_on() end end
+		if pressed(K.lock) or pad_hit("lock") or (K.lock == KDEF.lock and pressed(0x30) and not S.taken(0x30)) then if not S.gun and not (Carry.held and (Carry.held.act or S.heat or Carry.tackling)) then lock_on() end end
 		local tapped = dtap("fly", pressed(K.fly)) or pad_hit("fly")
 		if tapped then
 			if S.flying then land(h, false, nil, true)
 			else
+				local s = S.sprint and S.sprint.on and S.sprint or S.leap and S.time - S.leap.t < 0.7 and S.leap
+				local on = s and (key(K.w) or pad_axis("LY") > 0.2)
+				if s then
+					take_off(h, false, nil, on and "fast" or nil)
+					S.leap, S.vel, S.caught = nil, {-sin(s.yaw) * s.v, cos(s.yaw) * s.v, 0}, not on or nil
+					if on then S.gear, S.gear_wait, S.rush_t, S.rushed = 1, S.time + 1, S.time - LAUNCH_S, true end
+					vise.log(string.format("superman: off the ground at %.0f m/s%s", s.v, on and ", into fast flight" or ""))
+				end
 				local c = S.coast
 				local air = c ~= nil or nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true
 				local x, y, z = nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", h, -1)
 				if c then x, y, z = c.v[1], c.v[2], c.v[3] end
-				take_off(h, not air)
-				if air and z and S.flying and len({x, y, z}) > 5 then
+				if not s then take_off(h, not air) end
+				if s then
+				elseif air and z and S.flying and len({x, y, z}) > 5 and (z < -4 or len({x, y, z}) > 12) then
 					local v = {x, y, z}
 					v = mul(v, min(1, 60 / len(v)))
 					local g = ground_z(S.pos)
 					if g then v[3] = max(v[3], -2.4 * max(S.pos[3] - 1.5 - g, 0)) end
 					S.vel, S.caught = v, true
-				elseif air and S.flying then
-					local g = ground_z(S.pos)
+				elseif S.flying then
+					S.vel = {x or 0, y or 0, air and z or 0}
+					local g = air and ground_z(S.pos)
 					local by = g and g + 1 + S.LIFT - S.pos[3]
-					if by and by > -2 and by < S.LIFT then S.lift_t, S.lift_by = S.time, by end
+					if by and by > -2 and by < S.LIFT then S.lift_t, S.lift_by = S.time, by - S.vel[3] * 2 / S.EASE end
 				end
 			end
 		end
@@ -2673,7 +2961,7 @@ vise.on_tick(function(dt)
 					light(at, {200, 220, 255}, 3 + 6 * k, 2 + 6 * k)
 				end
 			elseif not S.uncharge() then
-				if S.charge_by == "key" and K.fly == 0x20 then S.hop_t = S.time end
+				if S.charge_by == "key" and K.fly == 0x20 then S.hop_t, S.hops.z = S.time, (coords(h) or listener)[3] end
 			else
 				local at = coords(h) or listener
 				smash_at(at)
@@ -2703,13 +2991,16 @@ vise.on_tick(function(dt)
 			if not S.gun then block("INPUT_ATTACK", "INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY") end
 			if S.time - (S.menu_t or -9) < 0.3 then click = false end
 		end
+		if Carry.held or S.throwing() then
+			block("INPUT_ATTACK", "INPUT_ATTACK2", "INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY", "INPUT_MELEE_ATTACK1", "INPUT_MELEE_ATTACK2", "INPUT_MELEE_BLOCK")
+		end
 		local M = Moves.now
 		if M and M.spec.lands and not GameMenu.open and S.pad_new("punch") then S.again = S.time end
 		if S.again and S.time - S.again > 2 then S.again = nil end
 		local due = S.again and not GameMenu.open and (not M or M.landed and not M.ride)
 		if not S.gun and (Carry.held or not S.down()) and (click or pad_hit("punch") or due) then punch(h) end
 		local melee = nat("PED::IS_PED_PERFORMING_MELEE_ACTION", "h->b", h) == true
-		if melee and not S.melee then
+		if melee and not S.melee and not (Carry.held or S.throwing()) then
 			vise.timer.after(220, function()
 				if S.gun or not valid(S.ped) then return end
 				local f = facing(S.ped)
@@ -2733,7 +3024,7 @@ vise.on_tick(function(dt)
 		if (take or pad_hit("grab")) and (Carry.held or not S.down()) then grab(h) end
 		if pressed(K.vehicle) or pad_hit("vehicle") then vehicle(h) end
 		if pressed(K.heat_next) or pad_hit("heat_next") then
-			C.heat_mode = C.heat_mode < 3 and C.heat_mode + 1 or 1
+			C.heat_mode = ({2, 5, 1, 1, 3})[C.heat_mode] or 1
 			S.save_now = true
 			snd("basic_move_sound_short_1", 0.4)
 			vise.log("superman: laser type " .. Def.HEAT[C.heat_mode])
@@ -2742,17 +3033,21 @@ vise.on_tick(function(dt)
 		if heat_on and not S.heat then snd("laser_start_1", 0.9) end
 		if not heat_on and S.heat then snd("sentry_light_blast_loop_end", 0.8) end
 		S.heat = heat_on
-	if not heat_on then S.blast_t = 0 end
+		if not heat_on then
+			S.blast_t = 0
+			if Carry.held then Carry.held.burnt = nil end
+		end
 		loop("laser", heat_on or (S.beam ~= nil and not S.hand), 0.9, nil, "laserLoop1")
 		S.steered = key(K.w) or key(K.a) or key(K.s) or key(K.d) or abs(pad_axis("LX")) + abs(pad_axis("LY")) > 0.2
 		if heat_on then heat_vision(h, dt) else burn_at(nil) end
 		S.face(h, heat_on and S.aim or nil, dt)
+		S.stand(h)
 	end
 	Carry.cfg, Carry.fx, Carry.sound, Carry.flying = C, Fx, snd, S.flying
 	Carry.half_turn = rot_deg and 180 or math.pi
-	Carry.on_strike = function(_, finish) flash({255, 255, 255}, 0.09, finish and 0.35 or 0.2) end
 	if not S.flying then Carry.tackling, Carry.leans = false, false end
 	Carry.around, Carry.met, Carry.struck = People.list, S.bowled, S.breaks
+	Carry.riders = S.all_riders
 	Carry.tick(dt)
 	for k, hs in pairs(S.hot) do if S.time - (hs.seen or 0) > 1.5 then S.hot[k] = nil end end
 	if S.flash then
@@ -2768,21 +3063,29 @@ vise.on_tick(function(dt)
 		local plain = in_car or nat("CAMERA::IS_SCREEN_FADED_OUT", "->b") == true or nat("DLC::GET_IS_LOADING_SCREEN_ACTIVE", "->b") == true
 			or nat("STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS", "->b") == true
 		if C.hud and not plain then f += B.HUD end
-		local target = S.beam or (S.heat and S.aim) or nil
+		local face = S.heat and not S.beam and S.held_face
+		if face then f += B.HELD end
+		local target = S.beam or face or (S.heat and S.aim) or nil
 		if target then f += B.AIM end
-		if S.heat and not S.beam and not S.beam_cut and (S.gun or not S.lock) and C.heat_mode ~= 4 and not (Carry.held and Carry.held.ped and not Carry.held.gentle) then f += B.FREE end
+		if S.heat and not S.beam and not S.beam_cut and (S.gun or not S.lock) and C.heat_mode ~= 4 and not face then f += B.FREE end
+		local cut = S.heat and not S.beam and S.beam_cut and (S.gun or not S.lock) and C.heat_mode ~= 4 and not face
+		if cut then f += B.CUT end
+		if S.freelook then f += B.FREELOOK end
+		if Carry.held and not Carry.held.ped then f += B.CARRY end
 		local marked
 		if S.lock_at and S.lock and not plain and not S.gun then f += B.LOCK target, marked = target or S.lock_at, S.lock end
 		if C.crosshair and not plain and not S.gun then f += B.HAIR end
 		if not plain and S.look and People.list[S.look] then f += B.LOOK target, marked = target or mark_at(S.look) or People.list[S.look].at, marked or S.look end
 		local charge = S.flare and clamp((S.time - S.flare) / 1.5, 0, 1)
-			or (S.charge_k) or 0
+			or S.charge_k or cut and (S.beam_far or 0) / 1000 or 0
 		if S.flying and FlightFx.wake() then f += Bridge.WAKE end
-		if C.beam == 2 then f += Bridge.RAY end
+		f += Bridge.RAY
+		if C.army and S.six then f += Bridge.ARMY end
+		if (S.wanted or 0) >= 3 then f += Bridge.COPS end
 	local R = S.reserve
 	Bridge.publish(h, {hp = C.hp_bar and not plain and R and 1 + floor(max(R.left, R.hp)) or 0, flags = f, mode = S.flying and S.mode or "ground",
 			target = target, who = marked, caller = S.caller.who, kmh = spd * 3.6, val = charge, laser = C.laser + 100 + 10000 * C.heat_mode,
-		 fov = C.fov, dial = 1 + C.dial_x + 1000 * C.dial_y + 1000000 * C.dial_size})
+		 fov = C.fov, cam = S.flying and S.cam_way or 0, dial = 1 + C.dial_x + 1000 * C.dial_y + 1000000 * C.dial_size, hp_at = 1 + C.hp_x + 1000 * C.hp_y + 1000000 * (C.hair_color - 1)})
 	end
 	S.draw.hud = {mode = (S.flying and string.upper(S.mode) or "GROUND") .. (S.freelook and "  FREELOOK" or ""), kmh = floor(spd * 3.6),
 		flare = S.flare and clamp((S.time - S.flare) / 1.5, 0, 1) or nil}
@@ -2846,8 +3149,8 @@ end
 local MenuBridge = require("@/menu_bridge")
 local ext = MenuBridge.new()
 local page = ext:add_menu("superman", Def.NAME .. " " .. Def.VERSION, "Powers, settings and keys")
-page:add_toggle("powers", "Powers", "Superman powers on or off", C.powers, function(on) S.want_powers = on end)
-for _, t in ipairs({{"invincible", "Invincible"}, {"super_hp", "Super HP (not invincible)"}, {"hp_bar", "HP bar"}, {"destruction", "Destruction"},
+page:add_toggle("powers", "Powers", "His powers on or off", C.powers, function(on) S.want_powers = on end)
+for _, t in ipairs({{"invincible", "Invincible"}, {"super_hp", "Super HP (not invincible)"}, {"hp_bar", "HP bar"}, {"destruction", "Destruction"}, {"army", "Military at 6 stars"}, {"chatter", "Police chatter"},
 	{"hud", "Speed display"}, {"crosshair", "Crosshair"},
 	}) do
 	page:add_toggle(t[1], t[2], nil, C[t[1]], function(on) C[t[1]] = on S.either(t[1], on) S.save_now = true end)
@@ -2855,6 +3158,38 @@ end
 for _, b in ipairs(BINDS) do
 	page:add_action("key_" .. b[1], b[2] .. ":  " .. key_name(K[b[1]]), "Click, then press the new key (Esc cancels)",
 		function() S.rebind = {id = b[1], t = S.time} end)
+end
+local function looks()
+	Poses.choose(C.fly_pose, C.idle_pose)
+	S.pose_state, S.mood_now = nil, nil
+end
+looks()
+S.MOOD_S, S.BADLY = 10, 0.35
+S.foes = careful("PED::COUNT_PEDS_IN_COMBAT_WITH_TARGET", "h->i32")
+function S.mood(h)
+	if S.heat or Moves.now and Moves.now.spec ~= Moves.CHARGE then S.fight_t, S.struck_t = S.time, S.time end
+	if S.dash or Carry.move() then S.fight_t = S.time end
+	if not ready("mood", 0.25) then return end
+	local hunted = (S.stars(h) or 0) >= 4
+	if hunted or (S.foes(h) or 0) > 0 then S.fight_t = S.time end
+	local hp, full = nat("ENTITY::GET_ENTITY_HEALTH", "h->i32", h) or 0, S.full_hp(h) or 0
+	if hp > 0 and hp < full * S.BADLY then S.bad_t = S.time end
+	local want = S.time - (S.bad_t or -99) < S.MOOD_S and 9 or S.time - (S.fight_t or -99) < S.MOOD_S and (hunted and 7 or 4) or 1
+	if want == (S.mood_now or 1) then return end
+	S.mood_now = want
+	Poses.choose(C.fly_pose, want)
+	vise.log("superman: levitates " .. (want == 9 and "badly hurt" or want == 4 and "ready to fight" or want == 7 and "hunted, 4 stars or more" or "relaxed"))
+	local now = S.pose_state
+	if now == "hover" or now == "move" then S.pose_state = nil set_pose(now, 0.6) end
+end
+S.full_hp = careful("PED::GET_PED_MAX_HEALTH", "h->i32")
+function S.clips_there()
+	S.clips_t = S.clips_t or S.time
+	if S.clips_said or S.time - S.clips_t < 10 then return end
+	S.clips_said = true
+	if Poses.there("hover") then return end
+	vise.log("superman: his animations are not there: copy the folder mods\\stream\\superman")
+	pcall(function() vise.subtitle.show("SuperGTA: his animations are missing. Copy the folder mods\\stream\\superman from the zip, too, and start the game again.", 15000) end)
 end
 GameMenu.hooks = {
 	get = function(id)
@@ -2868,17 +3203,20 @@ GameMenu.hooks = {
 	set = function(id, v)
 		if id == "powers" then S.want_powers = v return end
 		if id == "volume" then C.volume = v / 100 else C[id] = v S.either(id, v) end
+		if id == "fly_pose" then looks() end
 		S.save_now = true
 	end,
 	act = function(id)
 		if id == "reset_tab" then
 			local p = Def.PAGES[GameMenu.page]
 			for _, row in ipairs(p.rows) do if DEFAULTS[row[1]] ~= nil then C[row[1]] = DEFAULTS[row[1]] end end
+			looks()
 			S.save_now = true
 			vise.log("superman: " .. p.id .. " reset to defaults")
 			return
 		end
 		if id == "reset_keys" then S.reset_binds = true return end
+		if id == "six_now" then S.six_now() return end
 		if id == "reset_pads" then
 			for _, b in ipairs(Def.PADS) do S.pads[b[1]] = b[3] end
 			S.save_pads()
@@ -2901,10 +3239,12 @@ S.guard_hook = {get = GameMenu.hooks.get, set = function(id, v)
 	local pad = string.match(id, "^pad_(.+)")
 	if pad then S.pads[pad] = v S.save_pads() elseif k then K[k] = v save_binds() else GameMenu.hooks.set(id, v) end
 end}
+page:add_action("six_now", "Get 6 stars now", nil, function() S.six_now() end)
 page:add_action("reset_keys", "Reset keys to defaults", nil, function() S.reset_binds = true end)
 local function ext_tick()
 	if not ready("ext_menu", 0.1) then return end
-	for _, id in ipairs({"powers", "invincible", "super_hp", "hp_bar", "destruction", "hud", "crosshair",
+	S.chatter()
+	for _, id in ipairs({"powers", "invincible", "super_hp", "hp_bar", "destruction", "army", "chatter", "hud", "crosshair",
 		}) do
 		page:set_toggle(id, C[id])
 	end

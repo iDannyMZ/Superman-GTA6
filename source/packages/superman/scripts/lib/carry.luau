@@ -33,7 +33,7 @@ local CLIPS = {
 }
 Carry.CLIPS = CLIPS
 for _, n in ipairs({"dragged", "tackled", "snap", "snapped", "jab1", "jabbed1", "jab2", "jabbed2", "limp",
-	"carry", "carried", "flycarried",
+	"carry", "carried", "flycarried", "grablasered",
 	}) do CLIPS[n] = {"superman_" .. n, "superman_" .. n} end
 local ACTS = {
 	snap = {vic = "snapped", hit = 0.82, secs = 1.35},
@@ -46,7 +46,7 @@ local DRAG, DRAG_NECK, DRAG_TIP = {-0.04, 0.38, -0.69}, {-0.16, -0.25, 0.48}, 62
 local ARMS, FLY_ARMS = {{0, 0.40, 0.06}, 0, 0.14}, {{-0.02, 0.67, -0.22}, -0.045, 0.016}
 Carry.dragging = false
 Carry.tackling = false
-Carry.on_strike = nil
+Carry.lasered = false
 Carry.half_turn = math.pi
 local function nat(name, sig, ...)
 	local r = table.pack(pcall(vise.native.call, name, sig, ...))
@@ -118,28 +118,26 @@ local function clearance(e, depth)
 end
 Carry.aim, Carry.view = nil, nil
 Carry.leans = false
-local SEEN, COVERS, FADE = 70, 14, 500
-local function covers(H)
-	if not (Carry.view and Carry.size) then return false end
-	local cp, dir = Carry.view()
-	local a, b = to_local(H.e, cp), to_local(H.e, add(cp, mul(dir, 16)))
-	if not (a and b) then return false end
-	local lo, hi = table.unpack(Carry.size(H.e))
-	for i = 0, 16 do
-		local p, inside = lerp(a, b, i / 16), true
-		for n = 1, 3 do inside = inside and p[n] > lo[n] - 0.5 and p[n] < hi[n] + 0.5 end
-		if inside then return true end
-	end
-	return false
-end
+local SEEN, FADE = 70, 500
+Carry.riders = nil
+local function alpha(e, a) nat("ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", e, a, false) end
 local function see_through(H, dt)
 	if H.age < 0.2 then return end
-	local to, was = covers(H) and COVERS or SEEN, H.seen or 255
-	H.seen = was > to and max(to, was - FADE * dt) or min(to, was + FADE * dt)
+	H.seen = max(SEEN, (H.seen or 255) - FADE * dt)
 	local a = math.floor(H.seen)
-	if a ~= (H.alpha or 255) then H.alpha = a nat("ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", H.e, a, false) end
+	local new = a ~= (H.alpha or 255)
+	if new then H.alpha = a alpha(H.e, a) end
+	if not new and clock < (H.look_t or 0) then return end
+	H.look_t, H.inside = clock + 0.5, H.inside or {}
+	local now = {}
+	for _, p in ipairs(Carry.riders and Carry.riders(H.e) or {}) do now[p] = true if H.inside[p] ~= a then H.inside[p] = a alpha(p, a) end end
+	for p in pairs(H.inside) do if not now[p] then H.inside[p] = nil if exists(p) then nat("ENTITY::RESET_ENTITY_ALPHA", "h->", p) end end end
 end
-local function solid(H) if H.alpha and exists(H.e) then nat("ENTITY::RESET_ENTITY_ALPHA", "h->", H.e) end H.alpha = nil end
+local function solid(H)
+	if H.alpha and exists(H.e) then nat("ENTITY::RESET_ENTITY_ALPHA", "h->", H.e) end
+	for p in pairs(H.inside or {}) do if exists(p) then nat("ENTITY::RESET_ENTITY_ALPHA", "h->", p) end end
+	H.alpha, H.inside = nil, nil
+end
 local function lift_target(H)
 	local o = H.owner
 	local r, l = tag_at(o, R_HAND), tag_at(o, L_HAND)
@@ -198,12 +196,12 @@ local function keep_clips(H)
 	if H.ped and not H.body and not H.act and not H.swing and nat("PED::IS_PED_DEAD_OR_DYING", "h,b->b", H.e, true) == true then
 		if H.gentle and not flying(H.owner) then stop(H.owner, CLIPS.carry) end
 		H.body, H.gentle = true, nil
-		if Carry.dragging then H.pinned = true else Carry.let_loose(H) end
+		if Carry.dragging or Carry.tackling then H.pinned = true else Carry.let_loose(H) end
 	end
 	if H.ped and not H.act and (H.posed or H.pinned or not H.body) then
-		local vic = H.body and not H.pinned and CLIPS.limp or H.gentle and (Carry.tackling and CLIPS.flycarried or CLIPS.carried) or Carry.dragging and CLIPS.dragged or Carry.tackling and not H.swing and CLIPS.tackled or CLIPS.held
+		local vic = H.body and not H.pinned and CLIPS.limp or H.gentle and (Carry.tackling and CLIPS.flycarried or CLIPS.carried) or Carry.dragging and CLIPS.dragged or Carry.tackling and not H.swing and (Carry.lasered and CLIPS.grablasered or CLIPS.tackled) or CLIPS.held
 		if H.vic ~= vic then H.tries = 0 end
-		if (H.tries or 0) < (H.body and 3 or math.huge) and (H.vic ~= vic or not playing(H.e, vic)) then
+		if (H.tries or 0) < (H.body and not H.stiff and 3 or math.huge) and (H.vic ~= vic or not playing(H.e, vic)) then
 			H.tries = (H.tries or 0) + 1
 			play(H.e, vic, {loop = true, blend_in = 0.15, rate = vic == CLIPS.held and 1.35 or LOOP})
 			H.vic = vic
@@ -365,13 +363,21 @@ local function drop_body(e)
 	vise.timer.after(80, function() look(3) end)
 end
 function Carry.limp(e) end
+function Carry.headless(e) end
+local function ghost(H, on)
+	if H.ghost == on then return end
+	H.ghost = on
+	nat("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", H.e, not on, true, false)
+end
 local function let_loose(H)
 	H.posed, H.vic = nil, nil
 	stop(H.e, CLIPS.limp)
 	nat("ENTITY::DETACH_ENTITY", "h,b,b->", H.e, true, true)
-	collide(H.e, true)
+	H.ghost = nil
+	ghost(H, flying(H.owner) and not (Carry.dragging or H.swing))
 	nat("PED::SET_PED_CAN_RAGDOLL", "h,b->", H.e, true)
 	H.asked, H.loose_t, H.lift_t, H.hung = 0, H.age, H.age, nil
+	if H.stiff then H.stiff, H.stiff_t = nil, nil kill(H.e, H.owner) Carry.headless(H.e) end
 end
 local NECK_PART, CHEST_PART, HIPS_PART, NECK_KG, BODY_KG = 16, 15, 0, 16, 75
 local function part_push(e, part, f, off)
@@ -385,7 +391,7 @@ local function facing(H, at)
 	return math.atan2(ax * wy - ay * wx, ax * wx + ay * wy), r, l
 end
 local function hold_body(H, dt)
-	if not H.swing and nat("PED::IS_PED_RAGDOLL", "h->b", H.e) ~= true and H.age >= (H.ask_t or 0) then
+	if not H.swing and nat("PED::IS_PED_RAGDOLL", "h->b", H.e) ~= true and H.age >= (H.ask_t or 0) and not (H.died and H.age - H.died < 0.6) then
 		if H.asked >= 4 then
 			H.posed = true
 			nat("PED::SET_PED_CAN_RAGDOLL", "h,b->", H.e, false)
@@ -394,7 +400,10 @@ local function hold_body(H, dt)
 		end
 		H.asked, H.ask_t = H.asked + 1, H.age + 0.12
 		Carry.limp(H.e, H.asked > 1)
+		H.solid_t = H.age + 0.4
 	end
+	if H.age < (H.solid_t or 0) then H.ghost = nil end
+	ghost(H, flying(H.owner) and not (Carry.dragging or H.swing))
 	local hand = Carry.tackling and not Carry.dragging and not H.swing and L_HAND or R_HAND
 	local to, at = grip(H.owner, hand, GRIP) or tag_at(H.owner, hand), tag_at(H.e, NECK) or coords(H.e)
 	if not to then
@@ -462,8 +471,14 @@ local function drag_body(H, dt)
 	local limp = nat("PED::IS_PED_RAGDOLL", "h->b", H.e) == true
 	if not H.pin_said and H.age - H.pin_t > 0.5 then
 		H.pin_said = true
-		vise.log("superman: drags a body along the ground, " .. (limp and "limp, by the neck" or "fixed in the hand"))
+		vise.log((Carry.dragging and "superman: drags a body along the ground, " or "superman: flies on with the body, ") .. (limp and "limp, by the neck" or "fixed in the hand"))
 	end
+	if (limp or nat("PED::IS_PED_DEAD_OR_DYING", "h,b->b", H.e, true) == true) and Carry.tackling and not Carry.dragging and Carry.stiffen and (H.stiff or 0) < 12 and H.age >= (H.stiff_t or 0) then
+		local fresh = H.stiff ~= nil or H.died ~= nil and H.age - H.died < 0.5
+		H.stiff, H.stiff_t, H.vic, H.next_check, limp = (H.stiff or 0) + 1, H.age + (fresh and 0 or 0.15), nil, 0, false
+		Carry.stiffen(H.e, fresh)
+	end
+	if H.stiff_t and H.age < H.stiff_t + 0.5 then H.next_off = 0 end
 	if limp then return hold_body(H, dt) end
 	H.sent = nil
 	hold_ped(H)
@@ -534,8 +549,11 @@ function Carry.release()
 	solid(H)
 	stop_clips(H)
 	if not exists(H.e) then return nil end
+	if H.stiff then let_loose(H) end
 	if H.posed then drop_body(H.e) end
-	if H.body then nat("ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", buffer.fromstring(H.e))
+	if H.body then
+		if H.ghost then ghost(H, false) end
+		nat("ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", buffer.fromstring(H.e))
 	else Carry.give(H.e, H.ped) end
 	return H
 end
@@ -603,7 +621,7 @@ function Carry.throw(dir, base_vel)
 	Carry.toward = dir
 	show(H.ped and "throw" or "throw_car", SWING)
 	if not flying(H.owner) then
-		local still = (nat("ENTITY::GET_ENTITY_SPEED", "h->f32", H.owner) or 0) < 1
+		local still = not H.ped or (nat("ENTITY::GET_ENTITY_SPEED", "h->f32", H.owner) or 0) < 1
 		if still then stop(H.owner, CLIPS.hold) end
 		H.swing.turn = (still or not H.ped) and abs(dir[1]) + abs(dir[2]) > 0.1
 		local clip = H.ped and CLIPS.throw_foot or CLIPS.throw_car_foot
@@ -638,8 +656,9 @@ local function fling(e, v, dir, lift)
 	local spin = lift and mul(across, -0.4 - 0.3 * lift) or add(mul(across, -(4 + math.random() * 3)), mul(dir, (math.random() - 0.5) * 4))
 	nat("ENTITY::SET_ENTITY_ANGULAR_VELOCITY", "h,v3->", e, spin[1], spin[2], spin[3])
 end
-function Carry.launch(e, owner, dir, speed, landed, quiet, lift)
+function Carry.launch(e, owner, dir, speed, landed, quiet, lift, exact)
 	local x, y, z = nat("ENTITY::GET_ENTITY_VELOCITY", "h,i32->v3", e, -1)
+	if type(exact) == "table" then x, y, z = exact[1], exact[2], exact[3] end
 	for i, t in ipairs(Carry.thrown) do
 		if t.e == e then
 			if not t.landed then t.quiet = t.quiet or quiet return end
@@ -648,11 +667,11 @@ function Carry.launch(e, owner, dir, speed, landed, quiet, lift)
 			break
 		end
 	end
-	local v = add(lift and {dir[1] * speed, dir[2] * speed, lift} or add(mul(dir, speed), {0, 0, 5 + speed * 0.12}), x and {x, y, z} or {0, 0, 0})
+	local v = add(lift and {dir[1] * speed, dir[2] * speed, lift} or add(mul(dir, speed), {0, 0, 3 + speed * 0.08}), x and {x, y, z} or {0, 0, 0})
 	Carry.loose(e)
 	nat("ENTITY::FREEZE_ENTITY_POSITION", "h,b->", e, false)
 	fling(e, v, dir, lift)
-	if not lift then push(e, mul(dir, Carry.cfg.car_force)) end
+	if not lift and not exact then push(e, mul(dir, Carry.cfg.car_force)) end
 	table.insert(Carry.thrown, {e = e, ped = false, owner = owner, t0 = clock, v = v, dir = dir, peak = 0, fuse = not landed and clock + 1.2 or nil, landed = landed, quiet = quiet})
 end
 function Carry.watch(e, owner, v, sweeps)
@@ -758,8 +777,8 @@ function Carry.tick(dt)
 				face(H, select(2, Carry.view()), dt)
 			end
 			if H.posed then check_body(H) end
-			if H.pinned and not (Carry.dragging and not H.swing) then H.pinned, H.pin_t, H.sent = nil, nil, nil let_loose(H) end
-			if H.body and Carry.dragging and not H.swing then drag_body(H, dt)
+			if H.pinned and not ((Carry.dragging or Carry.tackling) and not H.swing) then H.pinned, H.pin_t, H.sent = nil, nil, nil let_loose(H) end
+			if H.body and not H.swing and (Carry.dragging or Carry.tackling) then drag_body(H, dt)
 			elseif H.body then (H.posed and hang_body or hold_body)(H, dt) elseif H.ped then hold_ped(H) else hold_car(H, dt) end
 			if not Carry.held then return end
 			keep_clips(H)
@@ -771,7 +790,6 @@ function Carry.tick(dt)
 				local at = tag_at(H.e, HEAD) or coords(H.e)
 				local finish = a.name == "snap" or H.jabs >= 3
 				snd(a.name == "snap" and "necksnap2" or pick({"hPunch_1", "hPunch_2"}), 1, at)
-				if Carry.on_strike then pcall(Carry.on_strike, at, finish) end
 				if a.name == "snap" then
 					Carry.release()
 					kill(H.e, H.owner)

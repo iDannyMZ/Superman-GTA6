@@ -1,4 +1,6 @@
 --!nocheck
+local function lib(name) local ok, m = pcall(require, "@/" .. name) return ok and m or require("superman_" .. name) end
+local Solid = lib("solid")
 local Reach = {dims = nil, cast = nil, ground = nil}
 local CLOSE, LAST = 15, 6
 local SLOW = 38
@@ -113,12 +115,13 @@ local function hull(e, at, from, up, floor)
 	return world(C.s, C.w, C.h), {fx * C.ns + fy * C.nw, fy * C.ns - fx * C.nw}
 end
 local BODY, BACK = 0.33, 1.2
-function Reach.clear(p, dir)
+function Reach.clear(p, dir, on)
+	on = on or {0, 0, 0}
 	if not Reach.cast or C and (C.loose or C.wide) then return p end
 	local near = BACK + BODY
 	for _, z in ipairs({-0.6, -0.1, 0.35}) do
-		local a = {p[1] - dir[1] * BACK, p[2] - dir[2] * BACK, p[3] + z}
-		local q, n = Reach.cast(a, {p[1] + dir[1] * BODY, p[2] + dir[2] * BODY, p[3] + z})
+		local a = {p[1] - on[1] - dir[1] * BACK, p[2] - on[2] - dir[2] * BACK, p[3] - on[3] + z}
+		local q, n = Reach.cast(a, {p[1] - on[1] + dir[1] * BODY, p[2] - on[2] + dir[2] * BODY, a[3]})
 		if q and n and n[1] * dir[1] + n[2] * dir[2] < 0 then near = min(near, (q[1] - a[1]) * dir[1] + (q[2] - a[2]) * dir[2]) end
 	end
 	local k = max(near, 0) - BACK - BODY
@@ -185,5 +188,27 @@ function Reach.steer(G, pos, vel, dt, top)
 	G.slow = G.near and (G.slow or 0) + dt or 0
 	if l < 1.7 and G.slow > 2 and not G.to then l = 0 end
 	return out, l
+end
+local yaws = setmetatable({}, {__mode = "k"})
+function Reach.shove(e, a, b, vel, dt)
+	local at, v = coords(e), Reach.velocity(e)
+	local fx, fy = nat("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", e)
+	if not (at and fx and Reach.cast) then return b, vel end
+	local yaw, now, was = math.atan2(fy, fx), nat("MISC::GET_GAME_TIMER", "->i32") or 0, yaws[e]
+	local w = was and now - was.t < 300 and clamp(((yaw - was.yaw + math.pi) % (2 * math.pi) - math.pi) / dt, -2, 2) or 0
+	yaws[e] = {yaw = yaw, t = now}
+	v = {v[1] - w * (a[2] - at[2]), v[2] + w * (a[1] - at[1]), v[3]}
+	local to = {b[1] - v[1] * dt, b[2] - v[2] * dt, b[3] - v[3] * dt}
+	local p, walls = Solid.block(a, to, 0.5, function(from, till)
+		local q, n, who, back = Reach.cast(from, till)
+		if who == e then return q, n, who, back end
+	end)
+	if p == to then return b, vel end
+	vel = {vel[1], vel[2], p[3] > to[3] + 0.001 and max(vel[3], v[3]) or vel[3]}
+	for _, n in ipairs(walls) do
+		local into = (vel[1] - v[1]) * n[1] + (vel[2] - v[2]) * n[2] + (vel[3] - v[3]) * n[3]
+		if into < 0 then for i = 1, 3 do vel[i] -= n[i] * into end end
+	end
+	return {p[1] + v[1] * dt, p[2] + v[2] * dt, p[3] + v[3] * dt}, vel
 end
 return Reach

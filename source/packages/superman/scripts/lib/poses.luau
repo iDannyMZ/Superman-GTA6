@@ -12,9 +12,24 @@ local STATES = {
 	hover = {clip = own("hover"), rate = LOOP, blend_in = 0.35, blend_out = 0.35, bones = {}},
 	move = {clip = own("hover"), rate = LOOP, blend_in = 0.35, blend_out = 0.35, bones = {}},
 	launch = {clip = own("launch"), once = true, blend_in = 0.10, blend_out = 0.12, bones = {}},
-	fast = {clip = own("fly"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
-	hyper = {clip = own("fly"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
-	brake = {clip = own("brake"), once = true, blend_in = 0.12, blend_out = 0.35, bones = {}},
+	fast = {clip = own("fly3"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
+	hyper = {clip = own("fly3"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
+	fast_left = {clip = own("lean_left"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
+	fast_right = {clip = own("lean_right"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
+	fast_up = {clip = own("lean_up"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
+	fast_down = {clip = own("lean_down"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
+	brake = {clip = own("stop"), once = true, blend_in = 0.12, blend_out = 0.35, bones = {}},
+	brake2 = {clip = own("brake2"), rate = LOOP, blend_in = 0.25, blend_out = 0.5, bones = {}},
+	fight_ahead = {clip = own("fight_ahead"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
+	fight_back = {clip = own("fight_back"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
+	fight_left = {clip = own("fight_left"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
+	fight_right = {clip = own("fight_right"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
+	strike = {clip = own("strike"), rate = LOOP, blend_in = 0.2, blend_out = 0.3, bones = {}},
+	stance = {clip = own("stance"), rate = LOOP, blend_in = 0.35, blend_out = 0.15, bones = {}},
+	laser = {clip = own("laser"), rate = LOOP, blend_in = 0.2, blend_out = 0.2, bones = {}},
+	laser_fly = {clip = own("laser_fly"), rate = LOOP, blend_in = 0.25, blend_out = 0.35, bones = {}},
+	laser_blast = {clip = own("laser_blast"), rate = LOOP, blend_in = 0.25, blend_out = 0.35, bones = {}},
+	grablaser = {clip = own("grablaser"), flat = true, rate = LOOP, blend_in = 0.2, blend_out = 0.2, bones = {}},
 	fall = {clip = {"gameplay@behaviors@falling@loops", "vertical_up"}, blend_in = 0.3, blend_out = 0.15, bones = {}},
 	land = {clip = own("land"), once = true, blend_in = 0.08, blend_out = 0.30, bones = {}},
 	carry = {clip = own("hold2"), rate = LOOP, blend_in = 0.2, bones = {}},
@@ -43,7 +58,11 @@ function Poses.run(v)
 	local ok, there = pcall(vise.anim.has_dict_loaded, "superman_run")
 	local d = STATES.run
 	d.clip = ok and there == true and own("run") or {"gameplay@locomotion@male_character@jason@jog@standing@sprint@stance_neutral", "move"}
-	d.rate = 1.066 * math.clamp(v / 7.5, 1, 2.4)
+	d.rate = 1.066 * math.clamp(v / 7.5, 1, 1.5)
+end
+function Poses.right()
+	local ok, there = pcall(vise.anim.has_dict_loaded, "superman_s_heavyright")
+	STATES.p_right.clip = own(ok and there == false and "s_heavy" or "s_heavyright")
 end
 local CLIP_S = 6.4667
 function Poses.at(h, state)
@@ -54,6 +73,15 @@ function Poses.at(h, state)
 end
 function Poses.add(name, looped, file, from)
 	STATES[name] = {clip = own(file or name), once = not looped, blend_in = 0.1, blend_out = 0.2, rate = looped and LOOP or nil, phase = from and from / CLIP_S, bones = {}}
+end
+local FLY = {own("fly"), own("fly2"), own("fly3"), own("fly7")}
+local IDLE = {own("hover"), [4] = own("idle4"), [7] = own("idle7"), [9] = own("idle9")}
+function Poses.choose(fly, idle)
+	for _, s in ipairs({"fast", "hyper"}) do
+		STATES[s].clip = FLY[fly] or FLY[3]
+	end
+	local clip = IDLE[idle or 1]
+	for _, s in ipairs({"hover", "move"}) do STATES[s].clip, STATES[s].rate = clip, idle == 9 and 1.072 or LOOP end
 end
 Poses.STATES, Poses.ONCE, Poses.BONES = STATES, ONCE, BONES
 local function quat(r)
@@ -113,12 +141,17 @@ function Poses.free(h, t, idle)
 		end
 	end
 end
+function Poses.there(state)
+	local ok, got = pcall(vise.anim.has_dict_loaded, STATES[state].clip[1])
+	return not (ok and got == false)
+end
 function Poses.apply(h, pid, state, blend, phase)
 	current, look = state, {at = look.at}
 	if pose_api and pid then pcall(pose_api.clear, pid) end
 	local d = state and STATES[state]
 	local want = d and d.clip
 	if not (want and playing and want[1] == playing[1] and want[2] == playing[2]) then
+		playing_out = blend and math.max(blend, playing_out) or playing_out
 		stop_clip(h)
 		if want and h then
 			local ok, r = pcall(vise.anim.play, h, want[1], want[2], {loop = not d.once, hold_last_frame = d.once,
@@ -159,6 +192,8 @@ function Poses.keep(h, t)
 end
 function Poses.preload()
 	local seen = {}
+	for _, c in ipairs(FLY) do pcall(vise.anim.request_dict, c[1]) end
+	for _, c in pairs(IDLE) do pcall(vise.anim.request_dict, c[1]) end
 	for _, t in ipairs({STATES, ONCE}) do
 		for _, d in pairs(t) do
 			if d.clip and not seen[d.clip[1]] then

@@ -1,5 +1,6 @@
 local N = vh.native
 local Menu = require("menu")
+local Lang = require("lang")
 local Nib = require("nibfx")
 local Guard = require("guard")
 local floor, sin, cos, sqrt, abs, min, max, rand = math.floor, math.sin, math.cos, math.sqrt, math.abs, math.min,
@@ -7,11 +8,11 @@ local floor, sin, cos, sqrt, abs, min, max, rand = math.floor, math.sin, math.co
 local function h32(name) local v = vh.joaat(name) if v >= 2147483648 then v = v - 4294967296 end return v end
 local KEY = {}
 for _, n in ipairs({"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez",
-	"sm_er", "sm_ed", "sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key", "sm_dial", "sm_beam", "sm_hp", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4"}) do KEY[n] = h32(n) end
+	"sm_er", "sm_ed", "sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key", "sm_lng", "sm_dial", "sm_beam", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4"}) do KEY[n] = h32(n) end
 for i = 1, 12 do KEY["sm_m" .. i] = h32("sm_m" .. i) end
 KEY.sm_ok, KEY.sm_vw = h32("sm_ok"), h32("sm_vw")
 local B = {POWERS = 1, FLYING = 2, HEAT = 4, EYES = 8, CHARGE = 64, HUD = 128, BIG = 256,
-	AIM = 512, HAND = 1024, LOCK = 2048, HAIR = 65536, LOOK = 131072, FREE = 262144, CHEST = 524288, LEFT = 1048576}
+	AIM = 512, HAND = 1024, LOCK = 2048, HAIR = 65536, LOOK = 131072, FREE = 262144, CHEST = 524288, LEFT = 1048576, HELD = 134217728, FREELOOK = 268435456}
 local away_t = -1e9
 local function away(now)
 	local pad = vh.pad() or {}
@@ -38,7 +39,7 @@ local function picture()
 	return size_w, size_h
 end
 local TEX = {}
-for _, n in ipairs({"glow", "flare", "vignette", "crosshair", "target_red", "target_yellow"}) do TEX[n] = vh.texture(n .. ".png") end
+for _, n in ipairs({"glow", "flare", "vignette", "hair_red", "hair_yellow", "hair_blue", "hair_white", "target_red", "target_yellow", "target_blue"}) do TEX[n] = vh.texture(n .. ".png") end
 local function sprite(name, x, y, size, opacity)
 	local t = TEX[name]
 	if not t then return end
@@ -554,13 +555,19 @@ local function finder(name)
 	end
 end
 local live, caller = finder("sm_e"), finder("sm_c")
-local function draw_caller(p)
+local function draw_caller(p, now)
 	local at = caller(p)
 	if not at then return end
-	local x, y = screen(V(at.x, at.y, at.z + 0.4))
+	local x, y = screen(at)
 	if not x then return end
-	vh.draw.text("CALLING POLICE", x + 0.0008, y - 0.0185, 0.017, 0x000000C0, 1)
-	vh.draw.text("CALLING POLICE", x, y - 0.02, 0.017, 0xFF5A50FF, 1)
+	local w, h = picture()
+	local e, beat = eyes(p), now % 640
+	local tall = 0.052 + 0.03 * max(0, 1 - (e and dist(e, at) or 60) / 60)
+	local half = tall * ((w and h and w > 0) and h / w or 0.5625) / 2
+	for side = 0, 1 do
+		local t = TEX[(side == 0) == (beat < 320) and "target_red" or "target_blue"]
+		if t then rec[#rec + 1] = {vh.draw.image_part, t, side * 60, 0, 60, 120, x + (side - 1) * half, y - tall / 2, half, tall, beat % 160 < 105 and 1 or 0.3} end
+	end
 end
 local function draw_lock(p, target, lock)
 	local x, y = screen(target)
@@ -568,10 +575,11 @@ local function draw_lock(p, target, lock)
 	local e = eyes(p)
 	sprite(lock and "target_red" or "target_yellow", x, y, 0.055 * max(0.3, min(1, 1 - (e and dist(e, target) or 25) / 50)), 1)
 end
+local HAIR = {"hair_red", "hair_yellow", "hair_blue", "hair_white"}
 local hair_a = 0.59
-local function draw_hair(on)
-	hair_a = hair_a + ((on and 1 or 0.59) - hair_a) * 0.15
-	sprite("crosshair", 0.5, 0.5, 0.024, hair_a)
+local function draw_hair(look, lock, chosen)
+	hair_a = hair_a + ((look or lock) and 1 - hair_a or 0.59 - hair_a) * 0.15
+	sprite(HAIR[chosen] or lock and "hair_red" or look and "hair_yellow" or "hair_blue", 0.5, 0.5, 0.024, hair_a)
 end
 local shot = {}
 local function draw_beams(p, f, target, now)
@@ -676,30 +684,46 @@ local function draw_hud(f, kmh, val, unit, now, place)
 	end
 end
 local hp_now, hp_t = 0, -1e9
-local function draw_hp(v, now)
+local function draw_hp(v, now, place)
 	if v < 1 then return end
 	local w, h = picture()
 	local Z = (w and h and w > 0) and h / w or 0.5625
 	local since, k = now - hp_t, max(0, min(1, (v - 1) / Def.SUPER))
 	hp_t, hp_now = now, since > 500 and k or hp_now + (k - hp_now) * (1 - math.exp(-min(50, since) / 90))
-	local wide, x, y = 0.30 * Z, 0.5 - 0.15 * Z, 0.972
-	vh.draw.gradient(x, y, wide, 0.010, 0x0B1322D0, 0x0B1322D0, true, 0.005, 0)
-	if hp_now > 0.02 then vh.draw.gradient(x, y, wide * hp_now, 0.010, 0xD22B2BFF, 0xD22B2BFF, true, 0.005, 0) end
-	vh.draw.gradient(x, y, wide, 0.010, 0x8E9BB8C0, 0x8E9BB8C0, true, 0.005, 0.001)
+	if place < 1 then place = 98051 end
+	local wide = 0.30 * Z
+	local x, y = (1 - wide) * ((place - 1) % 1000) / 100, min(0.986, 0.022 + 0.9694 * ((place - 1) // 1000) / 100)
+	local r = 0.005 * Z
+	Menu.round(x, y, wide, 0.010, 0x0B1322D0, nil, r, 0.005)
+	if hp_now > 0.02 then Menu.round(x, y, wide * hp_now, 0.010, 0xD22B2BFF, nil, r, 0.005) end
+	Menu.round(x, y, wide, 0.010, 0x8E9BB8C0, nil, r, 0.005, 0.001 * Z, 0.001)
 	local s = tostring(v - 1):reverse():gsub("(%d%d%d)(%d)", "%1,%2"):reverse()
-	vh.draw.text("SUPER HP", x, y - 0.019, 0.015, 0xFFF0C4FF, 0)
+	vh.draw.text(Lang.text("SUPER HP"), x, y - 0.019, 0.015, 0xFFF0C4FF, 0)
 	vh.draw.text(s, x + wide, y - 0.019, 0.015, 0xFFFFFFFF, 2)
 end
-local NAMES = {vh.texture("lasermode_burn.png"), vh.texture("lasermode_slice.png"), vh.texture("lasermode_blast.png"), vh.texture("lasermode_headshot.png")}
+local NAMES = {vh.texture("lasermode_burn.png"), vh.texture("lasermode_slice.png"), vh.texture("lasermode_blast.png"), vh.texture("lasermode_headshot.png"), vh.texture("lasermode_burn_slice.png")}
 local type_was, type_t = nil, -1e9
 local function draw_name(kind, now, hidden)
 	if kind ~= type_was then type_t = type_was and now or -1e9 type_was = kind end
 	local t = now - type_t
-	if hidden or t > 2200 or not NAMES[kind] then return end
+	if hidden or t > 2200 or not NAMES[kind] then return false end
 	local w, h = picture()
 	local tall = 0.07 * (1 + 0.2 * max(0, 1 - t / 130))
+	if Lang.now then
+		local s, size, a = Lang.text("Laser type") .. ":  " .. Lang.text(Def.HEAT[kind]), tall * 0.42, min(1, t / 60, (2200 - t) / 400)
+		vh.draw.text(s, 0.501, 0.932 - size / 2, size, floor(200 * a), 1, 2)
+		vh.draw.text(s, 0.5, 0.93 - size / 2, size, 0xF5CD6400 | floor(255 * a), 1, 2)
+		return true
+	end
 	local wide = tall * 640 / 96 * ((w and h and w > 0) and h / w or 0.5625)
 	vh.draw.image(NAMES[kind], 0.5 - wide / 2, 0.93 - tall / 2, wide, tall, min(1, t / 60, (2200 - t) / 400))
+	return true
+end
+local function draw_freelook(up)
+	local s, size, y = Lang.text("Freelook: ON"), 0.07 * 0.42, up and 0.885 or 0.93
+	if not Lang.now then s = s:upper() end
+	vh.draw.text(s, 0.501, y + 0.002 - size / 2, size, 200, 1, 2)
+	vh.draw.text(s, 0.5, y - size / 2, size, 0xF5CD64FF, 1, 2)
 end
 local SKY = "gameplay@locomotion@airborne@skydive@freefall@normal@unarmed@"
 local POSES = {}
@@ -727,6 +751,7 @@ vh.on_frame(function()
 	local stopped = ver >= 100 and now - ver_at > 1500
 	if stopped then f = 0 end
 	if not Guard(get(p, "sm_ok"), now) then f = 0 end
+	Lang.use(get(p, "sm_menu") // 524288 % 32 + 1, get(p, "sm_lng"))
 	local open = Menu.draw(function(name) return stopped and name == "sm_menu" and 0 or get(p, name) end, now, function(name, v)
 		pcall(N, "DECORATOR::DECOR_SET_INT", p, KEY[name], v)
 	end)
@@ -740,6 +765,10 @@ vh.on_frame(function()
 	pair(p, bit(f, B.FLYING))
 	read_event(p, now)
 	local target = (bit(f, B.AIM) or bit(f, B.LOCK) or bit(f, B.LOOK)) and V(get(p, "sm_tx") / 100, get(p, "sm_ty") / 100, get(p, "sm_tz") / 100) or nil
+	if target and bit(f, B.HELD) then
+		local l, r = eyes(p)
+		target = l and r and V((l.x + r.x) / 2 + target.x, (l.y + r.y) / 2 + target.y, (l.z + r.z) / 2 + target.z)
+	end
 	local val = bit(f, B.CHARGE) and get(p, "sm_val") / 1000 or 0
 	if flash then
 		local k = (now - flash.t0) / flash.ms
@@ -754,14 +783,15 @@ vh.on_frame(function()
 	local lock, look = bit(f, B.LOCK) and not gone, bit(f, B.LOOK) and not gone
 	if target and lock then draw_lock(p, live(p) or follow(target, now), true)
 	elseif target and look and not bit(f, B.AIM) then draw_lock(p, live(p) or follow(target, now), false) end
-	if not gone then draw_caller(p) end
+	if not gone then draw_caller(p, now) end
 	late[#late + 1], rec = rec, nil
 	while #late > max(0, min(3, get(p, "sm_laser") // 100 % 100)) + 1 do table.remove(late, 1) end
 	for _, d in ipairs(late[1]) do d[1](table.unpack(d, 2)) end
-	if bit(f, B.HAIR) and not open and not gone then draw_hair(look or lock) end
-	draw_name(get(p, "sm_laser") // 10000, now, gone)
+	if bit(f, B.HAIR) and not open and not gone then draw_hair(look, lock, get(p, "sm_hpb") // 1000000) end
+	local named = draw_name(get(p, "sm_laser") // 10000, now, gone)
+	if bit(f, B.FREELOOK) and not gone then draw_freelook(named) end
 	if bit(f, B.HUD) and not gone and (not open or Def.PAGES[get(p, "sm_menu") // 2 % 32].id == "p_screen") then draw_hud(f, get(p, "sm_spd"), val, get(p, "sm_menu") // 262144 % 2 + 1, now, get(p, "sm_dial")) end
-	if not gone and (not open or Def.PAGES[get(p, "sm_menu") // 2 % 32].id == "p_abil") then draw_hp(get(p, "sm_hp"), now) end
+	if not gone and (not open or Def.PAGES[get(p, "sm_menu") // 2 % 32].id == "p_abil") then draw_hp(get(p, "sm_hp"), now, get(p, "sm_hpb") % 1000000) end
 	if now >= next_pose then
 		next_pose = now + 50
 		local want

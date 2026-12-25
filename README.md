@@ -1,8 +1,12 @@
-# SUPERMAN v1 by DannyMZ
+# SuperGTA by DannyMZ
 
-A Superman mod for Grand Theft Auto VI. Single player only.
+A superhero mod for Grand Theft Auto VI. Single player only. (Up to version 1.1.0 it was called "Superman by DannyMZ".)
 
-**[Download the latest version](https://github.com/iDannyMZ/Superman-GTA6/releases/latest)**
+**[Download the latest version](https://github.com/iDannyMZ/SuperGTA/releases/latest)**
+
+**[Support my work on Ko-fi](https://ko-fi.com/dannymz)**. The mod is free, tips help me keep making it.
+
+![The menu](screenshots/menu.png)
 
 ## What you can do
 
@@ -10,30 +14,28 @@ A Superman mod for Grand Theft Auto VI. Single player only.
 - Launch into the sky, crash into the ground and break it
 - Run at super speed on foot
 - Punch, and lock on to people and cars, by hand or automatically
-- Heat vision with four laser types: burn, slice, blast and auto-aim heads
+- Heat vision with five laser types: burn, slice, burn + slice, blast and auto-aim heads
 - Grab, carry and throw people, bodies and cars
 - Rip drivers and pilots out of cars, planes and helicopters, and take them over
-- People run in fear and call the police. Stop the caller in time
+- People run in fear and call the police. A flashing red and blue mark shows who, so you can stop them in time
+- Up to 6 stars, with tanks, attack helicopters, fighter jets and soldiers beside the police
+- Four poses for fast flight
+- A menu in 13 languages
 - Be invincible, or play with Super HP: 10,000 health, an HP bar and slow healing
 - Change keys, controller buttons, speeds, forces, field of view and volume in the in-game menu
-## You need
-
-Install these first and make sure they work. They are not included.
-
-- [VISE](https://github.com/letilav0/VISE/releases) 0.9.1 or newer. 0.9.7 is best: Windows Defender can stop a file of older ones (`vise-luau.asi`)
-- [ViceHook](https://github.com/0x000NULL/vicehook) (the mod was made with 0.28.1), its own download, with `ViceLua.asi` or `ViceMenu.asi`. The `ViceHook.dll` that comes with VISE is not enough
 
 ## Install
 
-1. If you have an older version of this mod, delete it first (see [Remove](#remove)).
-2. Close the game.
-3. Download the zip from [Releases](https://github.com/iDannyMZ/Superman-GTA6/releases/latest) and unpack it.
-4. Copy its two folders, `packages` and `mods`, into the folder with `vodka.exe`. In the launcher: Mods, Open folder, then one folder up. Say yes when Windows asks to merge folders.
-5. Start the game. The menu opens by itself. Choose **Powers** to become Superman.
+This is also how you update from an older version.
 
-**Using larp-more-better (0.8.1)?** Use its `bin` folder (the one with `larp.exe`) instead of the `VODKA` folder. This has not been tried in the game yet, so please report how it goes.
+1. Close the game.
+2. Download the zip from [Releases](https://github.com/iDannyMZ/SuperGTA/releases/latest) and unpack it into a folder of its own.
+3. Double click **INSTALL.cmd** and press Enter when it has found your game.
+4. Start the game. The menu opens by itself the first time, later with **M**. Choose **Powers**.
 
-**Is your `ViceHook.dll` in another mods folder?** Then move `scripts\superman_pose` and the three `.asi` files of `mods` to that folder. `packages` and `mods\stream` stay where they are. Do not keep two copies.
+The installer finds the folder of the program that runs your game (VODKA, larp-more-better and others), installs [VISE](https://github.com/letilav0/VISE/releases) 0.9.10 if you have none or an older one, and checks every file. Your settings and your other mods stay. ViceHook is not needed.
+
+Installing by hand is described in the README.txt of the download. The mod was tried in the game with VODKA only: if you use larp-more-better, please report how it goes.
 
 ## Keys
 
@@ -47,7 +49,7 @@ All of them can be changed in the menu, under Keys.
 | Right click | Grab / let go |
 | Middle click | Lock on (person or car) |
 | 1 | Heat vision (hold) |
-| 3 | Laser type: burn, slice, blast, auto-aim heads |
+| 3 | Next laser type: burn, slice, burn + slice, blast |
 | 5 | Car: driver out / get in (choose what it does under Combat) |
 | Space (double tap) | Take off / drop |
 | Space (hold, on the ground) | Launch into the sky |
@@ -60,7 +62,7 @@ Every controller button can be changed too, under Controller. The buttons it com
 
 ## Other mods
 
-The mod works beside other VISE and ViceHook mods.
+The mod works beside other VISE and ViceHook mods. Tried with ViceHook 0.33.0, ViceMenu, Kerosene 0.14.5 and Garage 1.2.0 all at once.
 
 - Two mods on one key: change ours in the menu, under Keys or Controller.
 - Before you use another mod's teleport or noclip, land and turn the powers off.
@@ -70,21 +72,17 @@ The README.txt in the download says what to do if something does not start.
 
 ## Settings
 
-Change settings in the menu, or in `VODKA\mods\superman_settings.ini`, even while the game runs. The game writes that file the first time you play.
+Change settings in the menu, or in `superman_settings.ini` beside `vise_core.dll`, even while the game runs. The game writes that file the first time you play.
 
 It is the only file you may change. If another file of the mod is changed or missing, the mod turns itself off and says which file it is. Installing it again repairs it.
 
 ## Remove
 
-Delete these from your `VODKA` folder:
+Double click **REMOVE.cmd**. By hand: delete `packages\superman`, `mods\stream\superman` and `superman_settings.ini`.
 
-- `packages\superman`
-- `mods\scripts\superman_pose`
-- `mods\stream\superman`
-- `mods\superman_fov.asi`
-- `mods\superman_gore.asi`
-- `mods\superman_guard.asi`
-- `mods\superman_settings.ini`
+## Support
+
+The mod is free. If you like it, you can tip me on Ko-fi: https://ko-fi.com/dannymz
 
 Made by DannyMZ.
 

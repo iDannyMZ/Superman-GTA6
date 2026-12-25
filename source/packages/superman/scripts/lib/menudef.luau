@@ -1,16 +1,20 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SUPERMAN", "v1", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.0", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.UNITS, D.SPEED = {"mph", "km/h"}, {2.23694, 3.6}
 D.SUPER = 10000
-D.HEAT = {"Burn", "Slice", "Blast", "Auto-aim heads"}
+D.LANGS = {"Automatic", "English", "Spanish", "Portuguese", "French", "German", "Italian", "Polish", "Russian", "Turkish", "Japanese", "Korean",
+	"Chinese (Simplified)", "Chinese (Traditional)"}
+function D.T(s) return s end
+D.HEAT = {"Burn", "Slice", "Blast", "Auto-aim heads", "Burn + slice"}
 D.WHO = {"People and vehicles", "People", "Vehicles"}
 D.NEAREST = {"Crosshair and distance", "Crosshair", "Distance"}
+D.HAIR = {"By target", "Red", "Yellow", "Blue", "White"}
 D.AUTO = {"Off", "People", "Vehicles", "People and vehicles"}
 D.VEHICLE = {"Grab the driver", "Rip the driver out", "Carry the driver gently", "Rip out and get in", "Get in"}
-D.BEAMS = {"Normal", "Hot core"}
+D.FLY = {"Both fists ahead", "One fist ahead", "Arms back", "Hands behind the back"}
 D.BINDS = {
 	{"menu", "Open this menu"}, {"powers", "Powers on / off"},
 	{"fly", "Take off (2 taps), launch (hold)"}, {"up", "Fly up"}, {"down", "Fly down"}, {"fast", "Fast (again: faster)"},
@@ -38,26 +42,29 @@ function D.pad_ok(v)
 	return type(v) == "number" and (v == 0 or v > 0 and v < 256 and v % 1 == 0 and D.PAD[v % 16] ~= nil and v // 16 ~= v % 16)
 end
 function D.pad_name(v)
-	if not D.pad_ok(v) or v == 0 then return "none" end
-	local s = D.PAD[v % 16][3]
-	return v < 16 and s or D.PAD[v // 16][3] .. " + " .. s
+	if not D.pad_ok(v) or v == 0 then return D.T("none") end
+	local s = D.T(D.PAD[v % 16][3])
+	return v < 16 and s or D.T(D.PAD[v // 16][3]) .. " + " .. s
 end
 D.PAGES = {
 	{id = "home", title = "MAIN MENU", rows = {
-		{"powers", "Powers", "toggle", about = "Turn this on to become Superman. How to fly and fight is under Keys and Controller"},
+		{"powers", "Powers", "toggle", about = "Turn this on to get superpowers. How to fly and fight is under Keys and Controller"},
 		{"heat_mode", "Laser type", "choice", options = D.HEAT, about = "Burn: fire. Slice: cuts. Blast: explodes, hold 3 seconds for the big beam. Auto-aim: the nearest head"},
 		{"p_abil", "Health and abilities", "page", about = "Invincible, Super HP, destruction and super speed"},
 		{"p_flight", "Flight", "page", about = "How fast he flies, and whether walls stop him"},
 		{"p_combat", "Combat", "page", about = "Lock-on, and how hard he punches and throws"},
-		{"p_heat", "Laser look", "page", about = "How the beam looks"},
+		{"p_heat", "Laser", "page", about = "How far the beam reaches, in metres"},
 		{"p_screen", "Camera, screen and sound", "page", about = "Field of view, crosshair, volume and the speed display"},
 		{"p_keys", "Keys", "page", about = "See and change every key"},
 		{"p_pad", "Controller", "page", about = "See and change every controller button"},
+		{"language", "Language", "choice", options = D.LANGS, about = "Automatic: the language of this device"},
 	}},
 	{id = "p_abil", title = "HEALTH AND ABILITIES", rows = {
 		{"invincible", "Invincible", "toggle", about = "Nothing hurts him. Turns Super HP off"},
 		{"super_hp", "Super HP", "toggle", about = "10,000 health, but he can die. Heals slowly after 30 seconds without a hit. Turns Invincible off"},
 		{"hp_bar", "HP bar", "toggle", about = "Shows how much health is left while Super HP is on"},
+		{"hp_x", "HP bar: left / right", "num", min = 0, max = 100, step = 1, about = "0 is the left edge, 100 the right one"},
+		{"hp_y", "HP bar: up / down", "num", min = 0, max = 100, step = 1, about = "0 is the top edge, 100 the bottom one"},
 		{"destruction", "Destruction", "toggle", about = "Hits and landings cause explosions, the laser wrecks vehicles"},
 		{"super_speed", "Super speed", "toggle", about = "On foot: tap the Fast key twice to run. A punch at somebody far away runs there"},
 		{"run_speed", "Running speed", "num", min = 10, max = 60, step = 5, speed = true, about = "How fast he runs with super speed"},
@@ -68,6 +75,7 @@ D.PAGES = {
 		{"hyper_speed", "Hyper speed", "num", min = 100, max = 500, step = 20, speed = true, about = "After two presses of the Fast key. Three more: 1200 mph"},
 		{"up_speed", "Climb speed", "num", min = 5, max = 60, step = 1, speed = true, about = "Straight up and down"},
 		{"solid", "Walls stop him", "toggle", about = "Off: he flies through buildings"},
+		{"fly_pose", "Fast flight pose", "choice", options = D.FLY, about = "How he holds himself in fast flight"},
 	}},
 	{id = "p_combat", title = "COMBAT", rows = {
 		{"auto_lock", "Automatic lock-on", "choice", options = D.AUTO, about = "Locks on without a key press. The lock-on key lets go"},
@@ -76,14 +84,20 @@ D.PAGES = {
 		{"punch_force", "Punch force: people", "num", min = 20, max = 600, step = 10, about = "How far a punch throws somebody"},
 		{"car_force", "Punch force: cars", "num", min = 100, max = 3000, step = 50, about = "How far a punch throws a car"},
 		{"throw_speed", "Throw speed", "num", min = 20, max = 200, step = 5, speed = true, about = "How fast people and cars leave his hands"},
+		{"calls", "People call the police", "toggle", about = "Whoever sees him kill may phone the police. Off: only the police themselves notice"},
+		{"army", "Military at 6 stars", "toggle", about = "A 7th star: tanks, helicopters, jets and soldiers join the police"},
+		{"six_now", "Get 6 stars now", "act", about = "The whole police after you at once, and the military if it is on"},
+		{"chatter", "Police chatter", "toggle", about = "The game's own police scanner, yours while the powers are on"},
 		{"vehicle", "On a car with a driver", "choice", options = D.VEHICLE, about = "What the car key does. An empty car: he gets in"},
 	}},
-	{id = "p_heat", title = "LASER LOOK", rows = {
-		{"beam", "Beam", "choice", options = D.BEAMS, about = "Hot core: thick and red with a white-hot core. Normal: thinner and softer"},
+	{id = "p_heat", title = "LASER", rows = {
+		{"laser_range", "Laser range", "num", min = 500, max = 10000, step = 500, about = "How far the beam reaches, in metres"},
 	}},
 	{id = "p_screen", title = "CAMERA, SCREEN AND SOUND", rows = {
 		{"fov", "Field of view", "num", min = 50, max = 100, step = 1, about = "Higher shows more around him. The game's own is 50"},
 		{"crosshair", "Crosshair", "toggle", about = "Shows where he aims. The marks on targets stay"},
+		{"hair_color", "Crosshair colour", "choice", options = D.HAIR, about = "By target: red locked on, yellow aimed at, blue nobody there"},
+		{"auto_menu", "Open menu at game start", "toggle", about = "This menu opens by itself each time the game has started"},
 		{"volume", "Volume", "num", min = 0, max = 100, step = 5, about = "How loud this mod's sounds are"},
 		{"hud", "Speed display", "toggle", about = "The speed dial"},
 		{"units", "Show speed in", "choice", options = D.UNITS, about = "Miles or kilometres an hour, in this menu too"},
@@ -116,10 +130,10 @@ local NAMES = {[1] = "Left click", [2] = "Right click", [4] = "Middle click", [5
 	[160] = "Left Shift", [161] = "Right Shift", [162] = "Left Ctrl", [163] = "Right Ctrl", [164] = "Left Alt",
 	[165] = "Right Alt"}
 function D.key_name(vk)
-	if NAMES[vk] then return NAMES[vk] end
+	if NAMES[vk] then return D.T(NAMES[vk]) end
 	if (vk >= 48 and vk <= 57) or (vk >= 65 and vk <= 90) then return string.char(vk) end
 	if vk >= 112 and vk <= 123 then return "F" .. string.format("%d", vk - 111) end
 	if vk >= 96 and vk <= 105 then return "Num " .. string.format("%d", vk - 96) end
-	return string.format("key %d", vk)
+	return string.format(D.T("key %d"), vk)
 end
 return D

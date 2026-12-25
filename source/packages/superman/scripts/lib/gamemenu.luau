@@ -8,6 +8,7 @@ local function rows()
 end
 local function scroll()
 	if G.cur <= G.top then G.top = G.cur - 1 elseif G.cur > G.top + Def.ROWS then G.top = G.cur - Def.ROWS end
+	G.top = math.max(0, math.min(G.top, #rows() - Def.ROWS))
 end
 local function show(page, cur) G.page, G.cur, G.top = page, cur or 1, 0 scroll() end
 function G.toggle()
@@ -66,6 +67,7 @@ function G.state()
 	end
 	local head = (G.open and 1 or 0) + G.page * 2 + G.cur * 64 + (G.hooks.capturing() and 1 or 0) * 65536
 	if G.hooks.get("units") == 2 then head += 262144 end
+	head += ((G.hooks.get("language") or 1) - 1) * 524288
 	return {head = head, top = G.top, vals = vals}
 end
 return G

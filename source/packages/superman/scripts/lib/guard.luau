@@ -70,8 +70,8 @@ function G.tick(h, dt, hook)
 		alone += dt
 		if alone > 20 and told < 3 then
 			alone, told = 0, told + 1
-			if told == 1 then vise.log("superman: the plugin mods\\superman_guard.asi does not run, so the mod does nothing. ViceHook has to be installed and the file beside ViceHook.dll; ViceHook.log says more") end
-			pcall(function() vise.subtitle.show("Superman is off: ViceHook does not run superman_guard.asi. See the mod's README.txt.", 10000) end)
+			if told == 1 then vise.log("superman: its plugin packages\\superman\\plugins\\superman_guard.asi does not run, so the mod does nothing. The lines above say why") end
+			pcall(function() vise.subtitle.show("SuperGTA is off: VISE does not run superman_guard.asi. See the mod's README.txt.", 10000) end)
 		end
 	end
 	if v ~= seen then
