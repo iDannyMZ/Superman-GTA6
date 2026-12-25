@@ -546,6 +546,7 @@ function Carry.release()
 	if not (H and H.swing and clock >= H.swing.at) then foot_over() end
 	if not H then return nil end
 	Carry.held = nil
+	if not H.ped then Carry.car_off = clock end
 	solid(H)
 	stop_clips(H)
 	if not exists(H.e) then return nil end
@@ -556,6 +557,10 @@ function Carry.release()
 		nat("ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED", "buf->", buffer.fromstring(H.e))
 	else Carry.give(H.e, H.ped) end
 	return H
+end
+function Carry.under_car()
+	local H = Carry.held
+	return H ~= nil and not H.ped and H.swing ~= nil or clock - (Carry.car_off or -9) < 1
 end
 function Carry.shove_off(e, dir, speed, him)
 	local v = add(mul(dir, speed), {0, 0, 2})

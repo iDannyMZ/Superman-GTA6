@@ -15,6 +15,7 @@ A superhero mod for Grand Theft Auto VI. Single player only. (Up to version 1.1.
 - Run at super speed on foot
 - Punch, and lock on to people and cars, by hand or automatically
 - Heat vision with five laser types: burn, slice, burn + slice, blast and auto-aim heads
+- Glowing red eyes, on or off with a key
 - Grab, carry and throw people, bodies and cars
 - Rip drivers and pilots out of cars, planes and helicopters, and take them over
 - People run in fear and call the police. A flashing red and blue mark shows who, so you can stop them in time
@@ -49,6 +50,7 @@ All of them can be changed in the menu, under Keys.
 | Right click | Grab / let go |
 | Middle click | Lock on (person or car) |
 | 1 | Heat vision (hold) |
+| 2 | Glowing eyes on / off |
 | 3 | Next laser type: burn, slice, burn + slice, blast |
 | 5 | Car: driver out / get in (choose what it does under Combat) |
 | Space (double tap) | Take off / drop |

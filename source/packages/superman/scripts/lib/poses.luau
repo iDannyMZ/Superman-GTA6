@@ -145,6 +145,10 @@ function Poses.there(state)
 	local ok, got = pcall(vise.anim.has_dict_loaded, STATES[state].clip[1])
 	return not (ok and got == false)
 end
+function Poses.known(state)
+	local ok, got = pcall(vise.anim.dict_exists, STATES[state].clip[1])
+	return not (ok and got == false)
+end
 function Poses.apply(h, pid, state, blend, phase)
 	current, look = state, {at = look.at}
 	if pose_api and pid then pcall(pose_api.clear, pid) end

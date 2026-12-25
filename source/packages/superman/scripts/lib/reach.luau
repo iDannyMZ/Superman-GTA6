@@ -28,7 +28,8 @@ local function size(e)
 	s = {{}, {}}
 	for i = 1, 3 do
 		local a, b = buffer.readf32(lo, i * 4 - 4), buffer.readf32(hi, i * 4 - 4)
-		if not (a < -0.1 and a > -90 and b > 0.1 and b < 90) then return CAR end
+		local ok = a > -90 and b < 90 and (i < 3 and a < -0.1 and b > 0.1 or i == 3 and b - a > 0.2)
+		if not ok then return CAR end
 		s[1][i], s[2][i] = a, b
 	end
 	sizes[m] = s

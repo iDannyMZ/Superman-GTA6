@@ -51,7 +51,9 @@ local function read_key(waiting, mkey, now)
 	if hit then by_pad = false end
 	local pad = vh.pad() or {}
 	for b, vk in pairs(PAD) do
-		if pad[b] and not pad_was[b] and (not waiting or b == "b") then
+		local still = pad[b] and pad_was[b] and KEYS[vk] and again[b] and now >= again[b] and not vh.key_down(name(vk))
+		if pad[b] and (still or not pad_was[b]) and (not waiting or b == "b") then
+			again[b] = now + (still and 70 or 400)
 			if not hit and not vh.key_down(name(vk)) then by_pad = true end
 			hit = waiting and 0x1B or vk
 		end
@@ -63,7 +65,7 @@ local first, old, sent, since = nil, {}, false, 0
 local function read_pad(fresh, now)
 	if fresh then first, sent, since = nil, false, now end
 	local pad, mouse = vh.pad() or {}, vh.mouse() or {}
-	for b in pairs(PAD) do pad_was[b] = pad[b] end
+	for b in pairs(PAD) do pad_was[b], again[b] = pad[b], nil end
 	if sent then return end
 	if first then since = now end
 	if vh.key_pressed(name(0x1B)) or now - since > 6000 then sent = true return 0 end
@@ -224,7 +226,7 @@ function M.draw(get, now, put)
 	if k and now - opened_at > 100 then
 		last_key = not for_pad and k or nil
 		put("sm_key", (get("sm_key") // 256 + 1) % 4194304 * 256 + k)
-	end
+	elseif k then again = {} end
 	local sw, sh = vh.screen()
 	Z = U * (sw and sh and sw > 0 and sh > 0 and sh / sw or 0.5625)
 	local shown = min(Def.ROWS, #rows - top)

@@ -56,6 +56,7 @@ local function save() vise.storage.set("cfg", C) end
 local MOVES = {"coords", "velocity", "deferred"}
 local K = {
 	powers = 0x50, fly = 0x20, up = 0x20, down = 0x11, fast = 0x10, heat = 0x31, heat_next = 0x33,
+	eyes = 0x32,
 	punch = 0x01, grab = 0x02,
 	vehicle = 0x35,
 	w = 0x57, a = 0x41, s = 0x53, d = 0x44, freelook = 0x5A,
@@ -538,7 +539,7 @@ function S.toughen(h, on, dt)
 	end
 	p.hp = hp
 end
-function S.guarded() return C.invincible or (S.tumble or S.coast) and true or false end
+function S.guarded() return C.invincible or (S.tumble or S.coast or Carry.under_car()) and true or false end
 function S.hurt(h, v, t)
 	if C.invincible then return end
 	local k = min(0.3 * clamp((v - 10) / 70, 0, 1), 0.3 - (t.hurt or 0))
@@ -1097,7 +1098,7 @@ end
 function S.touch(e) local M = Moves.now return M and M.target == e and M.touch or nil end
 local function batter(e, dir, strength, ram)
 	local soft = ram and strength < 2
-	local lift = soft and 0.5 + strength or not ram and (nat("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h,b->f32", e, true) or 0) < 4 and 0.8 + 4 * clamp(dir[3] - 0.3, 0, 1.3) or nil
+	local lift = soft and 0.5 + strength or not ram and (nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", e) ~= true or (nat("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h,b->f32", e, true) or 0) < 4) and 0.8 + 4 * clamp(dir[3] - 0.3, 0, 1.3) or nil
 	local speed = ram and min(8 + 8 * strength, 10 * strength) or lift and (4 + 2 * strength) * C.car_force / 600 or 8 + 8 * strength
 	if nat("ENTITY::IS_ENTITY_DEAD", "h->b", e) == true then return Carry.launch(e, S.ped, dir, speed, function() end, nil, lift) end
 	local n = min((S.dents[e] or 0) + 1, (ram or S.wreck.is_air(e)) and CAR_HITS or CAR_HITS - 1)
@@ -3029,6 +3030,10 @@ vise.on_tick(function(dt)
 			snd("basic_move_sound_short_1", 0.4)
 			vise.log("superman: laser type " .. Def.HEAT[C.heat_mode])
 		end
+		if pressed(K.eyes) or pad_hit("eyes") then
+			S.eyes = not S.eyes
+			snd(S.eyes and "glowingEyes_on" or "glowingEyes_off", 2)
+		end
 		local heat_on = key(K.heat) or pad_down("heat") > 0.5
 		if heat_on and not S.heat then snd("laser_start_1", 0.9) end
 		if not heat_on and S.heat then snd("sentry_light_blast_loop_end", 0.8) end
@@ -3058,6 +3063,7 @@ vise.on_tick(function(dt)
 		local B, f = Bridge, Bridge.POWERS
 		if S.flying then f += B.FLYING end
 		if S.heat then f += B.HEAT + (C.heat_mode == 3 and B.BIG + B.BLAST * S.blast_lv or 0) end
+		if S.eyes or f // B.HEAT % 2 == 1 then f += B.EYES end
 		if S.flare or S.charge_k then f += B.CHARGE end
 		S.in_car = in_car
 		local plain = in_car or nat("CAMERA::IS_SCREEN_FADED_OUT", "->b") == true or nat("DLC::GET_IS_LOADING_SCREEN_ACTIVE", "->b") == true
@@ -3186,10 +3192,11 @@ S.full_hp = careful("PED::GET_PED_MAX_HEALTH", "h->i32")
 function S.clips_there()
 	S.clips_t = S.clips_t or S.time
 	if S.clips_said or S.time - S.clips_t < 10 then return end
+	if Poses.there("hover") then S.clips_said = true return end
+	if Poses.known("hover") then S.clips_t = S.time return end
 	S.clips_said = true
-	if Poses.there("hover") then return end
-	vise.log("superman: his animations are not there: copy the folder mods\\stream\\superman")
-	pcall(function() vise.subtitle.show("SuperGTA: his animations are missing. Copy the folder mods\\stream\\superman from the zip, too, and start the game again.", 15000) end)
+	vise.log("superman: the game has not got his animations: mods\\stream\\superman is not there, or the mod loader reads no mods\\stream (VISE's own does)")
+	pcall(function() vise.subtitle.show("SuperGTA: the game did not get his animations. Run INSTALL.cmd from the zip and start the game again. If that does not help, your mod loader does not read mods\\stream: use VISE itself.", 15000) end)
 end
 GameMenu.hooks = {
 	get = function(id)

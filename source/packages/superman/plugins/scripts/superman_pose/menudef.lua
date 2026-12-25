@@ -1,6 +1,6 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.0", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.1", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.UNITS, D.SPEED = {"mph", "km/h"}, {2.23694, 3.6}
@@ -20,6 +20,7 @@ D.BINDS = {
 	{"fly", "Take off (2 taps), launch (hold)"}, {"up", "Fly up"}, {"down", "Fly down"}, {"fast", "Fast (again: faster)"},
 	{"punch", "Punch / throw"}, {"grab", "Grab / let go"}, {"lock", "Lock on / let go"},
 	{"heat", "Heat vision (hold)"}, {"heat_next", "Next laser type"},
+	{"eyes", "Glowing eyes"},
 	{"vehicle", "Car: driver out / get in"},
 	{"freelook", "Look around freely"}, {"w", "Forward"}, {"s", "Back"}, {"a", "Left"}, {"d", "Right"},
 }
@@ -36,6 +37,7 @@ D.PADS = {
 	{"fly", "Take off / land", 33}, {"up", "Fly up", 4}, {"down", "Fly down", 3}, {"fast", "Fast (again: faster)", 41},
 	{"dive", "Launch (hold)", 37}, {"punch", "Punch / throw", 39}, {"grab", "Grab / let go", 40}, {"lock", "Lock on / let go", 0},
 	{"heat", "Heat vision (hold)", 36}, {"heat_next", "Next laser type", 0},
+	{"eyes", "Glowing eyes", 0},
 	{"vehicle", "Car: driver out / get in", 0}, {"freelook", "Look around freely", 0},
 }
 function D.pad_ok(v)
