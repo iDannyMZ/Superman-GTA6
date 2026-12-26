@@ -102,6 +102,7 @@ function Bridge.menu_key(ped)
 end
 function Bridge.clear(ped)
 	if not ped then return end
+	register()
 	last = {}
 	pcall(vise.native.call, "DECORATOR::DECOR_SET_INT", "h,i32,i32->b", ped, h32("sm_flags"), 0)
 end

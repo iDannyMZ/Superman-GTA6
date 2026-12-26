@@ -177,18 +177,19 @@ function Poses.apply(h, pid, state, blend, phase)
 end
 function Poses.keep(h, t)
 	local d = current and STATES[current]
-	if not (playing and d and not d.once) or t - (look.at or -1) < 0.1 then return end
+	local clip = playing or d and d.clip
+	if not (clip and d and not d.once) or t - (look.at or -1) < 0.1 then return end
 	look.at, look.from = t, look.from or t
-	local ok, on = pcall(vise.anim.is_playing, h, playing[1], playing[2])
+	local ok, on = pcall(vise.anim.is_playing, h, clip[1], clip[2])
 	if not ok then return end
 	if on then
 		local got, now = pcall(vise.native.call, "ENTITY::GET_ENTITY_ANIM_CURRENT_TIME", "h,u32,u32->f32", h,
-			vise.joaat(playing[1]), vise.joaat(playing[2]))
+			vise.joaat(clip[1]), vise.joaat(clip[2]))
 		if not got or now ~= look.phase then look.moved, look.phase, look.still = look.seen and got, got and now or nil, t end
 		look.seen = true
 		if not look.moved or t - look.still < 1 then return end
-	elseif not look.seen and (t - look.from < 1 or (look.tries or 0) >= 3) then return end
-	vise.log(string.format("superman: the game %s %s: started again", on and "froze" or "dropped", playing[2]))
+	elseif not look.seen and t - look.from < ((look.tries or 0) < 3 and 1 or 3) then return end
+	vise.log(string.format("superman: the game %s %s: started again", on and "froze" or "dropped", clip[2]))
 	local tries, phase = look.seen and 0 or (look.tries or 0) + 1, look.phase
 	playing = nil
 	Poses.apply(h, nil, current, nil, phase and phase > 0 and phase < 1 and phase or nil)

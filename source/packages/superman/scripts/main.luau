@@ -3240,8 +3240,14 @@ function S.clips_there()
 	S.clips_t = S.clips_t or S.time
 	if S.clips_said or S.time - S.clips_t < 10 then return end
 	if Poses.there("hover") then S.clips_said = true return end
-	if Poses.known("hover") then S.clips_t = S.time return end
+	local known = Poses.known("hover")
+	if known and S.time - S.clips_t < 60 then return end
 	S.clips_said = true
+	if known then
+		vise.log("superman: the game knows his animations but has not read them in a minute")
+		pcall(function() vise.subtitle.show("SuperGTA: the game can't read his animations. Run INSTALL.cmd from the zip again and restart the game. If that does not help, try it without other animation mods.", 15000) end)
+		return
+	end
 	vise.log("superman: the game has not got his animations: mods\\stream\\superman is not there, or the mod loader reads no mods\\stream (VISE's own does)")
 	pcall(function() vise.subtitle.show("SuperGTA: the game did not get his animations. Run INSTALL.cmd from the zip and start the game again. If that does not help, your mod loader does not read mods\\stream: use VISE itself.", 15000) end)
 end

@@ -756,8 +756,8 @@ vh.on_frame(function()
 	local now = vh.ticks()
 	if p ~= ped_now then ped_now, turned, posed, last_ev, tgt_was = p, {}, nil, nil, nil end
 	local f = get(p, "sm_flags")
-	pcall(N, "DECORATOR::DECOR_SET_INT", p, KEY.sm_vw, floor(now) // 250 % 1000000 + 1)
 	local ver = get(p, "sm_ver")
+	if ver ~= 0 then pcall(N, "DECORATOR::DECOR_SET_INT", p, KEY.sm_vw, floor(now) // 250 % 1000000 + 1) end
 	if ver ~= ver_was then ver_was, ver_at = ver, now end
 	local stopped = ver >= 100 and now - ver_at > 1500
 	if stopped then f = 0 end

@@ -1,4 +1,4 @@
-# Installs (or with -Remove takes out) SuperGTA v1.2.4 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
+# Installs (or with -Remove takes out) SuperGTA v1.2.5 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
 # It goes on the internet for nothing, needs no administrator, and changes nothing outside the folder of the program that runs the game.
 #   -Folder  that folder, or a program in it (without: it is looked for)     -Yes  ask nothing (for tests)
 param([string]$Folder = '', [switch]$Remove, [switch]$Yes)
@@ -19,7 +19,7 @@ function Test-File([string]$p) { [IO.File]::Exists($p) }
 function Test-Dir([string]$p) { [IO.Directory]::Exists($p) }
 
 # ---- the folder of the program that runs the game (VODKA, larp-more-better and the others)
-$programs = '^(vodka|larp|cnf-larp|victory|aura|scarlett|thanos|kittygasm|dilih|jaxe|sousa|gimm?zy|minixs|minivi|darner|oceandrive|revictory|nvictory|pengvin|vesper|flint-vi|leonida|sixmoon|xmem|vice|vice-tay|whiskey|foxhound|ditto|kovak|clancy|port|vivid|ravana|leila|xcl)[\w.-]*\.exe$'
+$programs = '^(vodka|larp|cnf-larp|victory|aura|scarlett|thanos|kittygasm|dilih|jaxe|sousa|gimm?zy|minixs|minivi|darner|oceandrive|revictory|nvictory|pengvin|vesper|flint-vi|leonida|sixmoon|xmem|vice|vice-tay|whiskey|foxhound|ditto|kovak|clancy|port|vivid|ravana|leila|xcl|tequila|ririn|hustler|macko|coroq|kelvaroq|cointosser|americas)[\w.-]*\.exe$'
 $notThem = 'launcher|setup|install|unins|crash|updat|helper'
 function Test-Runner([string]$dir) {
     if (-not (Test-Dir $dir)) { return $false }
@@ -61,7 +61,10 @@ function Select-ByHand {
     $w.ShowNewFolderButton = $false
     $top = New-Object Windows.Forms.Form -Property @{ TopMost = $true }
     if ($w.ShowDialog($top) -ne 'OK') { Stop-Here 'Nothing was changed.' }
+    if ($w.SelectedPath -match '\.zip(\\|$)' -and -not (Test-Dir $w.SelectedPath)) { Stop-Here "That folder is still inside a zip. Unpack the program that runs your game first, then start this again. Nothing was changed." }
     $r = Get-Runner $w.SelectedPath
+    # (one this does not know by name: the player does)
+    if (-not $r -and (Get-ChildItem -LiteralPath $w.SelectedPath -Filter *.exe -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch $notThem })) { $r = $w.SelectedPath.TrimEnd('\') }
     if (-not $r) { Stop-Here "No program that runs the game is in $($w.SelectedPath).`nStart this again and choose the folder with vodka.exe, larp.exe or the one you use. Nothing was changed." }
     $r
 }
@@ -194,7 +197,7 @@ function Install-Mod([string]$dir) {
 
 # ---- start
 Write-Host ''
-Say 'SuperGTA v1.2.4 by DannyMZ' 'Cyan'
+Say 'SuperGTA v1.2.5 by DannyMZ' 'Cyan'
 Write-Host ''
 try {
     if (-not $Remove -and -not ((Test-Dir "$here\packages\superman") -and (Test-Dir "$here\mods\stream\superman"))) { Stop-Here "The mod's folders are not beside INSTALL.cmd. Unpack the whole download (right click on it, Extract all), then start INSTALL.cmd in the new folder." }
