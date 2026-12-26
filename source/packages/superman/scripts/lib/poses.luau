@@ -14,10 +14,6 @@ local STATES = {
 	launch = {clip = own("launch"), once = true, blend_in = 0.10, blend_out = 0.12, bones = {}},
 	fast = {clip = own("fly3"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
 	hyper = {clip = own("fly3"), flat = true, rate = LOOP, blend_in = 0.14, blend_out = 0.12, bones = {}},
-	fast_left = {clip = own("lean_left"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
-	fast_right = {clip = own("lean_right"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
-	fast_up = {clip = own("lean_up"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
-	fast_down = {clip = own("lean_down"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
 	brake = {clip = own("stop"), once = true, blend_in = 0.12, blend_out = 0.35, bones = {}},
 	brake2 = {clip = own("brake2"), once = true, blend_in = 0.25, blend_out = 0.5, bones = {}},
 	fight_ahead = {clip = own("fight_ahead"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
@@ -148,6 +144,14 @@ function Poses.there(state)
 	local ok, got = pcall(vise.anim.has_dict_loaded, STATES[state].clip[1])
 	return not (ok and got == false)
 end
+-- one clip of the flight grid (S.flow builds the name): true once loaded, else it is asked for
+-- shortcut: visited clips stay loaded, about 28 MB if he shows all 445; release far ones if memory gets tight
+function Poses.cell(name, flat)
+	STATES[name] = STATES[name] or {clip = own(name), flat = flat, cell = true, rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}}
+	if Poses.there(name) then return true end
+	pcall(vise.anim.request_dict, STATES[name].clip[1])
+	return false
+end
 function Poses.idle_there(i)
 	local ok, got = pcall(vise.anim.has_dict_loaded, IDLE[i][1])
 	return not (ok and got == false)
@@ -177,8 +181,8 @@ function Poses.apply(h, pid, state, blend, phase)
 			local ok, r = pcall(vise.anim.play, h, want[1], want[2], {loop = not d.once, hold_last_frame = d.once,
 				blend_in = blend or d.blend_in or 0.25, blend_out = d.once and (d.blend_out or 0.25) or 1.5, rate = d.rate, start_phase = phase or d.phase or at, auto_request = true,
 				ik_flags = vise.anim.ik_flags and vise.anim.ik_flags.DISABLE_LEG_IK or nil})
-			vise.log(string.format("superman: clip %s/%s -> %s %s", want[1], want[2], tostring(ok),
-				type(r) == "table" and tostring(r.status) or tostring(r)))
+			if not d.cell then vise.log(string.format("superman: clip %s/%s -> %s %s", want[1], want[2], tostring(ok),
+				type(r) == "table" and tostring(r.status) or tostring(r))) end
 			if ok and type(r) == "table" and r.status ~= "unavailable" then
 				playing, playing_out, playing_once = want, d.blend_out or 0.25, d.once == true
 				if string.sub(want[1], 1, 9) == "superman_" then

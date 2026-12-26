@@ -2140,9 +2140,40 @@ function S.damp(v, a, want, w, dt)
 	end
 	return out, acc
 end
-function S.leans(r, u)
-	local function over(v, name, on, off) return v > (S.pose_state == name and off or on) and name end
-	return over(-r, "fast_left", 0.5, 0.18) or over(r, "fast_right", 0.5, 0.18) or over(u, "fast_up", 0.6, 0.15) or over(-u, "fast_down", 0.6, 0.15)
+S.GRID = {f = {{-4, 4}, {-2, 2}}, m = {{-2, 2}, {-2, 3}, {-1, 1}}}
+function S.cell_name(kind, c)
+	if kind == "m" then return c[1] == 0 and c[2] == 0 and c[3] == 0 and "" or string.format("m%d%d%d", c[1] + 3, c[2] + 3, c[3] + 2) end
+	local quick = S.hyper and 1 or 0
+	if quick == 0 and c[1] == 0 and c[2] == 0 then return "" end
+	return string.format("f%s%d%d", string.char(95 + 2 * C.fly_pose + quick), c[1] + 5, c[2] + 3)
+end
+-- which clip of the flight grid fits how he moves: want is in grid steps, followed by a loose spring so that he swings past and settles. nil: the plain pose
+function S.flow(kind, want, dt)
+	local f = S.sway
+	if not f or f.kind ~= kind or S.time - f.seen > 0.3 then f = {kind = kind, at = {0, 0, 0}, v = {0, 0, 0}, c = {0, 0, 0}, name = "", t = -9} S.sway = f end
+	f.seen, dt = S.time, min(dt, 0.05)
+	for i, lim in ipairs(S.GRID[kind]) do
+		f.v[i] = f.v[i] + ((clamp(want[i], lim[1], lim[2]) - f.at[i]) * 64 - f.v[i] * 8) * dt
+		f.at[i] = f.at[i] + f.v[i] * dt
+		if abs(f.at[i] - f.c[i]) > 0.62 then f.c[i] = clamp(floor(f.at[i] + 0.5), lim[1], lim[2]) end
+	end
+	local name = S.cell_name(kind, f.c)
+	if name ~= f.name and S.time - f.t > 0.12 and (name == "" or Poses.cell(name, kind == "f")) then
+		f.name, f.t = name, S.time
+		for i, lim in ipairs(S.GRID[kind]) do for d = -1, 1, 2 do                 -- have the neighbours ready
+			local c = {f.c[1], f.c[2], f.c[3]}
+			c[i] = clamp(c[i] + d, lim[1], lim[2])
+			local near = S.cell_name(kind, c)
+			if near ~= "" then Poses.cell(near, kind == "f") end
+		end end
+	end
+	return f.name ~= "" and f.name or nil
+end
+function S.drift(v, yaw)
+	local ahead, side = v[2] * cos(yaw) - v[1] * sin(yaw), v[1] * cos(yaw) + v[2] * sin(yaw)
+	local p = S.pitch or 0
+	local along, up = ahead * cos(p) + v[3] * sin(p), v[3] * cos(p) - ahead * sin(p)
+	return {side / (C.speed * 0.6) * 2, along / C.speed * (along > 0 and 3 or 2), up / C.up_speed}
 end
 S.BARREL_S = 1.2
 function S.barrel()
@@ -2475,14 +2506,12 @@ local function flight(h, dt)
 	elseif S.dash and go and not (go.grab or go.door) and go.eta < 0.8 and Poses.there("strike") then state = "strike"
 	elseif launching then state = "launch"
 	elseif mode == "fast" or mode == "hyper" then
-		S.lean = C.fly_pose == 3 and S.leans(S.roll or 0, S.tilting and S.tilting[1] or 0) or nil
-		if S.lean and not Poses.there(S.lean) then S.lean = nil end
-		state = S.barrel() or S.lean or mode
+		state = S.barrel() or S.flow("f", {(S.roll_to or 0) * 4, (S.tilting and S.tilting[1] or 0) * 2 + (S.pitch or 0) * 0.6}, dt) or mode
 	elseif S.heat and Poses.there(C.heat_mode == 3 and "laser_blast" or "laser_fly") then state = C.heat_mode == 3 and "laser_blast" or "laser_fly"
 	elseif S.brake_t and S.brake_hard and S.time - S.brake_t < 1.6 and (spd > 10 or S.time - S.brake_t < 0.6) then state = "brake2"
 	elseif S.brake_t and not S.brake_hard and S.time - S.brake_t < BRAKE_S then state = "brake"
 	elseif S.rose and S.time - S.rose < 1.5 and Poses.there("rise") then state = "rise"
-	else state = mode == "fly" and (S.fights(yaw, rel) or "move") or "hover" end
+	else state = mode == "fly" and S.fights(yaw, rel) or S.flow("m", S.drift(rel, yaw), dt) or mode == "fly" and "move" or "hover" end
 	Carry.dragging = state == "drag"
 	S.blood_trail(Carry.dragging and {S.pos[1], S.pos[2], g + 0.03} or nil)
 	loop("drag1", Carry.dragging, 0.8)
@@ -2496,6 +2525,7 @@ local function flight(h, dt)
 	else
 		pitch_to, roll_to = state == "launch" and 0 or clamp(math.asin(clamp((thrown or dir)[3], -1, 1)), -80 * RAD, 80 * RAD), 0
 	end
+	S.roll_to = roll_to
 	Carry.leans = C.pose and (thrown or Carry.held and not Carry.held.ped) and true or false
 	if smooth and not Carry.leans then
 		local at = {S.pitch, S.roll or 0, 0}
