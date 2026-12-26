@@ -89,11 +89,11 @@ function Bridge.publish(ped, st)
 		set(ped, "sm_ev", ev_n * 256 + e.kind)
 	end
 end
-function Bridge.menu(ped, st, key, pick)
+function Bridge.menu(ped, st, key, pad)
 	register()
 	Bridge.beat = ((Bridge.beat or 0) + 1) % 1000000
 	set(ped, "sm_ver", Bridge.VERSION + Bridge.beat // 5 * 100)
-	set(ped, "sm_mkey", key) set(ped, "sm_pick", pick) set(ped, "sm_mtop", st.top)
+	set(ped, "sm_mkey", key) set(ped, "sm_pick", pad) set(ped, "sm_mtop", st.top)
 	if st.head % 2 == 1 then for i, v in ipairs(st.vals) do set(ped, "sm_m" .. i, v) end end
 	set(ped, "sm_menu", st.head)
 end

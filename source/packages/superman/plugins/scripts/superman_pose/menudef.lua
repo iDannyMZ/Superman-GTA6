@@ -25,13 +25,21 @@ D.BINDS = {
 	{"freelook", "Look around freely"}, {"w", "Forward"}, {"s", "Back"}, {"a", "Left"}, {"d", "Right"},
 }
 D.PAD = {
-	{"LB", "lb", "LB", keys = {9}}, {"RB", "rb", "RB", keys = {81, 6}}, {"LT", "lt", "LT", keys = {2}, axis = true}, {"RT", "rt", "RT", keys = {1}, axis = true},
-	{"A", "a", "A", keys = {16, 13}}, {"B", "b", "B", keys = {82, 8}}, {"X", "x", "X", keys = {32, 88}}, {"Y", "y", "Y", keys = {70}},
-	{"LS", "ls", "LS", keys = {17}}, {"RS", "rs", "RS", keys = {67, 4}},
+	{"LB", "lb", "LB", ps = "L1", keys = {9}}, {"RB", "rb", "RB", ps = "R1", keys = {81, 6}},
+	{"LT", "lt", "LT", ps = "L2", keys = {2}, axis = true}, {"RT", "rt", "RT", ps = "R2", keys = {1}, axis = true},
+	{"A", "a", "A", ps = "Cross", keys = {16, 13}}, {"B", "b", "B", ps = "Circle", keys = {82, 8}},
+	{"X", "x", "X", ps = "Square", keys = {32, 88}}, {"Y", "y", "Y", ps = "Triangle", keys = {70}},
+	{"LS", "ls", "LS", ps = "L3", keys = {17}}, {"RS", "rs", "RS", ps = "R3", keys = {67, 4}},
 	{"DPAD_UP", "up", "D-pad up", keys = {38}}, {"DPAD_DOWN", "down", "D-pad down", keys = {40}},
 	{"DPAD_LEFT", "left", "D-pad left", keys = {37}}, {"DPAD_RIGHT", "right", "D-pad right", keys = {39, 69}},
-	{"BACK", "back", "View", keys = {86}},
+	{"BACK", "back", "View", ps = "Share / Create", keys = {86}},
+	{"TOUCHPAD", "touchpad", "Touchpad", keys = {}},
+	{"START", "start", "Menu", ps = "Options", keys = {}},
+	{"GUIDE", "guide", "Guide", ps = "PS", keys = {}},
 }
+D.PAD_PLAYSTATION = 2 ^ #D.PAD
+D.PAD_CONNECTED = 2 * D.PAD_PLAYSTATION
+D.MENU_KEY_RANGE = 1024
 D.PADS = {
 	{"menu", "Open this menu", 43}, {"powers", "Powers on / off", 0},
 	{"fly", "Take off / land", 33}, {"up", "Fly up", 4}, {"down", "Fly down", 3}, {"fast", "Fast (again: faster)", 41},
@@ -40,13 +48,31 @@ D.PADS = {
 	{"eyes", "Glowing eyes", 0},
 	{"vehicle", "Car: driver out / get in", 0}, {"freelook", "Look around freely", 0},
 }
-function D.pad_ok(v)
-	return type(v) == "number" and (v == 0 or v > 0 and v < 256 and v % 1 == 0 and D.PAD[v % 16] ~= nil and v // 16 ~= v % 16)
+-- Keep the existing binding IDs for the original 15 buttons.
+function D.pad_binding(button, modifier)
+	if button < 16 and modifier < 16 then return modifier * 16 + button end
+	return 256 + modifier * 32 + button
 end
-function D.pad_name(v)
+function D.pad_parts(v)
+	if v < 256 then return v % 16, v // 16 end
+	return (v - 256) % 32, (v - 256) // 32
+end
+function D.pad_ok(v)
+	if type(v) ~= "number" or v < 0 or v >= D.MENU_KEY_RANGE or v % 1 ~= 0 then return false end
+	if v == 0 then return true end
+	local button, modifier = D.pad_parts(v)
+	return D.PAD[button] ~= nil and (modifier == 0 or D.PAD[modifier] ~= nil)
+		and button ~= modifier and v == D.pad_binding(button, modifier)
+end
+local function pad_label(i, ps)
+	local b = D.PAD[i]
+	return D.T(ps and b.ps or b[3])
+end
+function D.pad_name(v, ps)
 	if not D.pad_ok(v) or v == 0 then return D.T("none") end
-	local s = D.T(D.PAD[v % 16][3])
-	return v < 16 and s or D.T(D.PAD[v // 16][3]) .. " + " .. s
+	local button, modifier = D.pad_parts(v)
+	local s = pad_label(button, ps)
+	return modifier == 0 and s or pad_label(modifier, ps) .. " + " .. s
 end
 D.PAGES = {
 	{id = "home", title = "MAIN MENU", rows = {

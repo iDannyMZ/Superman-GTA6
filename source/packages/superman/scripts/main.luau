@@ -1873,17 +1873,30 @@ function S.pad_button(i)
 	return r[1], r[2]
 end
 function S.pad(id)
-	local v = S.pads[id]
-	local i, with = v % 16, v // 16
+	local i, with = Def.pad_parts(S.pads[id])
 	if i == 0 then return 0, false end
 	if with > 0 then
 		if S.pad_button(with) <= 0.5 then return 0, false end
 	else
-		for _, o in pairs(S.pads) do if o > 16 and o % 16 == i and S.pad_button(o // 16) > 0.5 then return 0, false end end
+		for _, v in pairs(S.pads) do
+			local button, modifier = Def.pad_parts(v)
+			if button == i and modifier > 0 and S.pad_button(modifier) > 0.5 then return 0, false end
+		end
 	end
 	return S.pad_button(i)
 end
 function S.pad_new(id) local _, hit = S.pad(id) return hit end
+function S.menu_pad()
+	if not (GameMenu.open or S.menu_pad_held) then return 0 end
+	if not vise.input.pad_connected() then S.menu_pad_held = false return 0 end
+	local buttons = 0
+	for i in ipairs(Def.PAD) do
+		if S.pad_button(i) > 0.5 then buttons += 2 ^ (i - 1) end
+	end
+	S.menu_pad_held = buttons ~= 0
+	local kind = vise.input.pad_type()
+	return buttons + Def.PAD_CONNECTED + ((kind == "dualshock" or kind == "dualsense") and Def.PAD_PLAYSTATION or 0)
+end
 function S.keep_pad()
 	block("INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY", "INPUT_ENTER", "INPUT_JUMP", "INPUT_RELOAD", "INPUT_COVER",
 		"INPUT_DUCK", "INPUT_OPEN_WHEEL_MENU", "INPUT_LOOK_BEHIND", "INPUT_NEXT_CAMERA")
@@ -2768,13 +2781,17 @@ vise.on_tick(function(dt)
 	watch_units(h)
 	S.draw = {}
 	S.me_at = coords(h)
-	for _, v in pairs(S.pads) do if v > 0 then S.pad_button(v % 16) if v > 16 then S.pad_button(v // 16) end end end
+	for _, v in pairs(S.pads) do
+		local button, modifier = Def.pad_parts(v)
+		if button > 0 then S.pad_button(button) end
+		if modifier > 0 then S.pad_button(modifier) end
+	end
 	if not S.guard.tick(h, dt, S.guard_hook) then
 		if C.powers then S.was_on = true powers(false) end
 		if S.bridge_on then S.bridge_on = false Bridge.clear(h) end
 		if GameMenu.open then GameMenu.toggle() end
 		S.greet = S.greet and S.time
-		Bridge.menu(h, GameMenu.state(), K.menu, 0)
+		Bridge.menu(h, GameMenu.state(), K.menu, S.menu_pad())
 		return
 	end
 	if S.was_on then S.was_on = nil powers(true) end
@@ -2795,7 +2812,7 @@ vise.on_tick(function(dt)
 	if GameMenu.open and Def.PAGES[GameMenu.page].id == "p_pad" then
 		S.keep_pad() block("INPUT_ATTACK", "INPUT_AIM", "INPUT_SPRINT")
 	end
-	Bridge.menu(h, GameMenu.state(), K.menu, 0)
+	Bridge.menu(h, GameMenu.state(), K.menu, S.menu_pad())
 	S.fast_tap = pressed(K.fast, true)
 	if S.pad_new("fast") then S.fast_tap = true end
 	if busy() then S.fast_tap = false end
@@ -2986,7 +3003,10 @@ vise.on_tick(function(dt)
 		elseif S.flying then S.beam = nil spd = flight(h, dt)
 		else S.beam = nil spd = ground(h, dt) end
 		S.view_tick(h, dt)
-		for _, v in pairs(S.pads) do if v > 16 and S.pad_button(v // 16) > 0.5 then S.keep_pad() break end end
+		for _, v in pairs(S.pads) do
+			local _, modifier = Def.pad_parts(v)
+			if modifier > 0 and S.pad_button(modifier) > 0.5 then S.keep_pad() break end
+		end
 		local click = pressed(K.punch)
 		if K.punch == 1 then
 			if not S.gun then block("INPUT_ATTACK", "INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY") end
@@ -3129,7 +3149,7 @@ local function set_key(vk)
 		if Def.pad_ok(vk) then S.give_pad(pad, vk) end
 		return
 	end
-	if vk == 0x1B then return end
+	if vk == 0x1B or vk < 1 or vk > 254 or vk == 3 then return end
 	S.give_key(id, vk)
 	save_binds()
 end
