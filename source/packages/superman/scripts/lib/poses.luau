@@ -25,6 +25,9 @@ local STATES = {
 	fight_left = {clip = own("fight_left"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
 	fight_right = {clip = own("fight_right"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
 	strike = {clip = own("strike"), rate = LOOP, blend_in = 0.2, blend_out = 0.3, bones = {}},
+	rise = {clip = own("rise1"), once = true, blend_in = 0.12, blend_out = 0.35, bones = {}},
+	roll_right = {clip = own("roll1"), flat = true, once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
+	roll_left = {clip = own("roll2"), flat = true, once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
 	stance = {clip = own("stance"), rate = LOOP, blend_in = 0.35, blend_out = 0.15, bones = {}},
 	laser = {clip = own("laser"), rate = LOOP, blend_in = 0.2, blend_out = 0.2, bones = {}},
 	laser_fly = {clip = own("laser_fly"), rate = LOOP, blend_in = 0.25, blend_out = 0.35, bones = {}},
@@ -75,7 +78,7 @@ function Poses.add(name, looped, file, from)
 	STATES[name] = {clip = own(file or name), once = not looped, blend_in = 0.1, blend_out = 0.2, rate = looped and LOOP or nil, phase = from and from / CLIP_S, bones = {}}
 end
 local FLY = {own("fly"), own("fly2"), own("fly3"), own("fly7")}
-local IDLE = {own("hover"), [4] = own("idle4"), [7] = own("idle7"), [9] = own("idle9")}
+local IDLE = {own("hover"), own("idle2"), own("idle3"), [4] = own("idle4"), [7] = own("idle7"), [9] = own("idle9")}
 function Poses.choose(fly, idle)
 	for _, s in ipairs({"fast", "hyper"}) do
 		STATES[s].clip = FLY[fly] or FLY[3]
@@ -143,6 +146,10 @@ function Poses.free(h, t, idle)
 end
 function Poses.there(state)
 	local ok, got = pcall(vise.anim.has_dict_loaded, STATES[state].clip[1])
+	return not (ok and got == false)
+end
+function Poses.idle_there(i)
+	local ok, got = pcall(vise.anim.has_dict_loaded, IDLE[i][1])
 	return not (ok and got == false)
 end
 function Poses.known(state)

@@ -59,6 +59,7 @@ All of them can be changed in the menu, under Keys.
 | Shift | Faster with every press, up to five times. On foot: double tap for super speed |
 | Z | Freelook |
 | W A S D | Move |
+| A / D (double tap, in fast flight) | Barrel roll |
 
 Every controller button can be changed too, under Controller. The buttons it comes with are listed in the README.txt of the download.
 

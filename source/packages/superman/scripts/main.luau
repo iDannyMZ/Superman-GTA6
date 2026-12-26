@@ -1038,12 +1038,14 @@ local function take_off(h, from_ground, charged, pose)
 	end
 	if from_ground then
 		S.vel, S.lift_t, S.lift_by = {0, 0, 0}, (not charged) and S.time or nil, S.LIFT
+		S.rose = S.lift_t
 		if not charged then snd("superSonic_launch_1", 1) snd("basic_move_sound_short_1", 0.7) end
 		if not (S.under and S.sea - S.pos[3] > 1) then FlightFx.takeoff({S.pos[1], S.pos[2], S.pos[3] - 1.0}, 1.0) end
 	else
-		S.vel = {0, 0, 0}
+		S.vel, S.rose = {0, 0, 0}, nil
 	end
-	set_pose(pose or "hover", 0.75)
+	local rise = not pose and S.rose and Poses.there("rise")
+	set_pose(pose or rise and "rise" or "hover", rise and 0.12 or 0.75)
 end
 local function powers(on)
 	local h = S.ped
@@ -2142,6 +2144,15 @@ function S.leans(r, u)
 	local function over(v, name, on, off) return v > (S.pose_state == name and off or on) and name end
 	return over(-r, "fast_left", 0.5, 0.18) or over(r, "fast_right", 0.5, 0.18) or over(u, "fast_up", 0.6, 0.15) or over(-u, "fast_down", 0.6, 0.15)
 end
+S.BARREL_S = 1.2
+function S.barrel()
+	local way = dtap("barrel_right", pressed(K.d)) and "roll_right" or dtap("barrel_left", pressed(K.a)) and "roll_left"
+	if S.time - (S.barrel_t or -99) >= S.BARREL_S then
+		S.barrel_way = nil
+		if way and Poses.there(way) then S.barrel_t, S.barrel_way = S.time, way end
+	end
+	return S.barrel_way
+end
 function S.fights(yaw, v)
 	if S.time - (S.fight_t or -99) >= S.MOOD_S then return nil end
 	local a, b = v[2] * cos(yaw) - v[1] * sin(yaw), v[1] * cos(yaw) + v[2] * sin(yaw)
@@ -2466,10 +2477,11 @@ local function flight(h, dt)
 	elseif mode == "fast" or mode == "hyper" then
 		S.lean = C.fly_pose == 3 and S.leans(S.roll or 0, S.tilting and S.tilting[1] or 0) or nil
 		if S.lean and not Poses.there(S.lean) then S.lean = nil end
-		state = S.lean or mode
+		state = S.barrel() or S.lean or mode
 	elseif S.heat and Poses.there(C.heat_mode == 3 and "laser_blast" or "laser_fly") then state = C.heat_mode == 3 and "laser_blast" or "laser_fly"
 	elseif S.brake_t and S.brake_hard and S.time - S.brake_t < 1.6 and (spd > 10 or S.time - S.brake_t < 0.6) then state = "brake2"
 	elseif S.brake_t and not S.brake_hard and S.time - S.brake_t < BRAKE_S then state = "brake"
+	elseif S.rose and S.time - S.rose < 1.5 and Poses.there("rise") then state = "rise"
 	else state = mode == "fly" and (S.fights(yaw, rel) or "move") or "hover" end
 	Carry.dragging = state == "drag"
 	S.blood_trail(Carry.dragging and {S.pos[1], S.pos[2], g + 0.03} or nil)
@@ -2517,7 +2529,7 @@ local function flight(h, dt)
 	local soft = smooth and not Carry.held and (Poses.flat(state) and (S.pose_state == "launch" and 0.6 or 0.45) or (state == "brake" or state == "brake2") and 0.35
 		or (S.pose_state == "brake" or S.pose_state == "brake2") and 0.6 or state == "launch" and 0.2 or Poses.flat(S.pose_state) and 0.35
 			or (S.pose_state == "laser_fly" or S.pose_state == "laser_blast") and 0.55 or (state == "laser_fly" or state == "laser_blast") and 0.3)
-	set_pose(state, soft or state == "launch" and S.rushed and 0.2 or nil)
+	set_pose(state, state == S.barrel_way and 0.1 or soft or state == "launch" and S.rushed and 0.2 or nil)
 	if there and S.dash and (Anchor.failed() or Anchor.ready() or S.time - (S.takeoff_t or 0) > 1) then
 		S.dash = nil
 		S.vel = add(go.v, mul(rel, 0.2))
@@ -3172,6 +3184,13 @@ end
 looks()
 S.MOOD_S, S.BADLY = 10, 0.35
 S.foes = careful("PED::COUNT_PEDS_IN_COMBAT_WITH_TARGET", "h->i32")
+S.CALM_S = 12
+function S.calm()
+	if S.pose_state ~= "hover" then S.calm_t, S.calm_i = S.time, 1 return 1 end
+	if S.time - (S.calm_t or S.time) >= S.CALM_S then S.calm_t, S.calm_i = S.time, (S.calm_i or 1) % 3 + 1 end
+	S.calm_t, S.calm_i = S.calm_t or S.time, S.calm_i or 1
+	return Poses.idle_there(S.calm_i) and S.calm_i or 1
+end
 function S.mood(h)
 	if S.heat or Moves.now and Moves.now.spec ~= Moves.CHARGE then S.fight_t, S.struck_t = S.time, S.time end
 	if S.dash or Carry.move() then S.fight_t = S.time end
@@ -3180,7 +3199,7 @@ function S.mood(h)
 	if hunted or (S.foes(h) or 0) > 0 then S.fight_t = S.time end
 	local hp, full = nat("ENTITY::GET_ENTITY_HEALTH", "h->i32", h) or 0, S.full_hp(h) or 0
 	if hp > 0 and hp < full * S.BADLY then S.bad_t = S.time end
-	local want = S.time - (S.bad_t or -99) < S.MOOD_S and 9 or S.time - (S.fight_t or -99) < S.MOOD_S and (hunted and 7 or 4) or 1
+	local want = S.time - (S.bad_t or -99) < S.MOOD_S and 9 or S.time - (S.fight_t or -99) < S.MOOD_S and (hunted and 7 or 4) or S.calm()
 	if want == (S.mood_now or 1) then return end
 	S.mood_now = want
 	Poses.choose(C.fly_pose, want)
