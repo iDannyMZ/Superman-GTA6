@@ -2795,6 +2795,7 @@ vise.on_tick(function(dt)
 				take_off(h, false, nil, k and Poses.resume(k.pose) or nil)
 				if not k then return end
 				S.vel, S.yaw, S.pitch, S.roll, S.hyper, S.gear, S.gear_wait = k.vel, k.yaw, k.pitch, k.roll, k.hyper, k.gear, S.time + 1
+				S.lens, S.cruise, S.quick, S.glide = k.lens, k.cruise, k.quick, k.glide
 				if k.gear > 0 then S.rush_t, S.rushed = S.time - 1, true end
 				if k.sway then S.sway, k.sway.t, k.sway.seen = k.sway, S.time - 1, S.time end
 			end)
@@ -3327,7 +3328,7 @@ end)
 if vise.hot then
 	S.kept = vise.hot.take()
 	vise.hot.keep(function()
-		return S.flying and not Carry.held and {vel = S.vel, yaw = S.yaw, pitch = S.pitch, roll = S.roll or 0, hyper = S.hyper, gear = S.gear, sway = S.sway, pose = Poses.now()} or nil
+		return S.flying and not Carry.held and {vel = S.vel, yaw = S.yaw, pitch = S.pitch, roll = S.roll or 0, hyper = S.hyper, gear = S.gear, sway = S.sway, lens = S.lens, cruise = S.cruise, quick = S.quick, glide = S.glide, pose = Poses.now()} or nil
 	end)
 end
 vise.on_unload(function(reason)
