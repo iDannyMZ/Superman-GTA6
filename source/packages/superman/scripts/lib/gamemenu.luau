@@ -41,15 +41,18 @@ function G.nav(what)
 	end
 end
 local KEYS = {[0x57] = "up", [0x26] = "up", [0x53] = "down", [0x28] = "down", [0x41] = "left", [0x25] = "left",
-	[0x44] = "right", [0x27] = "right", [0x0D] = "ok", [0x20] = "ok", [0x08] = "back", [0x1B] = "back"}
+	[0x44] = "right", [0x27] = "right", [0x0D] = "ok", [0x20] = "ok", [0x08] = "back"}
 local last
 function G.tick(sent)
 	if not G.open then last = nil return end
 	local new = last ~= nil and sent ~= last
 	last = sent
 	if not new then return end
-	local vk = sent % Def.KEY_RANGE
-	if G.hooks.capturing() then G.hooks.captured(vk)
+	local vk, cap = sent % Def.KEY_RANGE, G.hooks.capturing()
+	local esc = vk == Def.ESC_PAD or vk == 0x1B and not (cap and string.match(cap, "^pad_"))
+	if cap then G.hooks.captured(vk == Def.ESC_PAD and 0 or vk) end
+	if esc then G.open = false
+	elseif cap then return
 	elseif KEYS[vk] then G.nav(KEYS[vk])
 	elseif vk == G.hooks.get("key_menu") then G.open = false end
 end

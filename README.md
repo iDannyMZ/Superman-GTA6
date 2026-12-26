@@ -60,7 +60,7 @@ All of them can be changed in the menu, under Keys.
 | Z | Freelook |
 | W A S D | Move |
 
-Controllers work in the game and in the menu. New in 1.2.2: PlayStation controllers in the menu, with their own button names and the touchpad. Every controller button can be changed too, under Controller. The buttons it comes with are listed in the README.txt of the download.
+Controllers work in the game and in the menu. PlayStation controllers work in the menu too, with their own button names (new in 1.2.3: also when you play through VODKA) and the touchpad. Every controller button can be changed too, under Controller. The buttons it comes with are listed in the README.txt of the download.
 
 ## Other mods
 

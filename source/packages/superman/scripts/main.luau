@@ -1677,7 +1677,32 @@ function S.blast_wave(p, met)
 		end
 	end
 end
-S.all_riders = function(car) return People.fn.riders(car, 15) end
+function S.things(car)
+	if S.things_of == car then return S.things_in end
+	S.things_of, S.things_in = car, {}
+	local at, size = coords(car), Moves.reach.size(car)
+	local x, y, z = nat("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", car)
+	if not at or not x then return S.things_in end
+	local f, skip = {x, y, z}, {car}
+	local r, lo, hi = norm(cross(f, UP)), size[1], size[2]
+	for k = 0, 5 do
+		local from = add(add(at, mul(r, (k % 2 - 0.5) * 0.4 * (hi[1] - lo[1]))), {0, 0, lo[3] + (hi[3] - lo[3]) * (0.3 + 0.15 * (k // 2))})
+		for _ = 1, 3 do
+			local _, _, e = S.cast(add(from, mul(f, lo[2])), add(from, mul(f, hi[2])), S.ped, skip, 16)
+			if not exists(e) then break end
+			local on = e
+			for _ = 1, 3 do on = exists(on) and on ~= car and nat("ENTITY::GET_ENTITY_ATTACHED_TO", "h->h", on) or on end
+			if on == car then table.insert(S.things_in, e) end
+			table.insert(skip, e)
+		end
+	end
+	return S.things_in
+end
+S.all_riders = function(car)
+	local all = table.clone(People.fn.riders(car, 15))
+	for _, e in ipairs(S.things(car)) do table.insert(all, e) end
+	return all
+end
 S.BURN_S = 2
 local function heat_vision(h, dt)
 	S.blast_t = C.heat_mode == 3 and S.blast_t + dt or 0
@@ -1891,6 +1916,7 @@ function S.pad_new(id) local _, hit = S.pad(id) return hit end
 function S.menu_pad()
 	if GameMenu.open then S.menu_pad_t = clock end
 	S.pad_foreign = false
+	if not GameMenu.open then for _, b in ipairs({"BACK", "TOUCHPAD", "START"}) do if vise.input.pad_is_down(b) then return -1 end end end
 	if clock - (S.menu_pad_t or -99) > 1 or not vise.input.pad_connected() then return 0 end
 	local v, kind = Def.PAD_ON, vise.input.pad_type()
 	for i in ipairs(Def.PAD) do if S.pad_button(i) > 0.5 then v += 2 ^ (i - 1) end end
@@ -1899,7 +1925,7 @@ function S.menu_pad()
 end
 function S.keep_pad()
 	block("INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY", "INPUT_ENTER", "INPUT_JUMP", "INPUT_RELOAD", "INPUT_COVER",
-		"INPUT_DUCK", "INPUT_OPEN_WHEEL_MENU", "INPUT_LOOK_BEHIND", "INPUT_NEXT_CAMERA")
+		"INPUT_DUCK", "INPUT_OPEN_WHEEL_MENU", "INPUT_LOOK_BEHIND", "INPUT_NEXT_CAMERA", "INPUT_PHONE", "INPUT_MAP")
 end
 function S.launch_down()
 	if S.charge_by == "pad" then return S.pad("dive") > 0.5 end
@@ -2783,6 +2809,10 @@ vise.on_tick(function(dt)
 	S.draw = {}
 	S.me_at = coords(h)
 	for _, v in pairs(S.pads) do local i, with = Def.pad_parts(v) if i > 0 then S.pad_button(i) end if with > 0 then S.pad_button(with) end end
+	do
+		local _, with = Def.pad_parts(S.pads.menu)
+		if with > 0 and S.pad_button(with) > 0.5 then block("INPUT_PHONE", "INPUT_MAP") end
+	end
 	if not S.guard.tick(h, dt, S.guard_hook) then
 		if C.powers then S.was_on = true powers(false) end
 		if S.bridge_on then S.bridge_on = false Bridge.clear(h) end
@@ -2796,6 +2826,10 @@ vise.on_tick(function(dt)
 		if GameMenu.open then GameMenu.toggle() end
 		S.greet = S.greet and S.time
 	end
+	local kept = S.pad_foreign or Def.PAGES[GameMenu.page].id == "p_pad"
+	local leave = vise.input.pad_is_down("START") or not kept and (vise.input.pad_is_down("BACK") or vise.input.pad_is_down("TOUCHPAD"))
+	if leave and not S.leave and GameMenu.open then GameMenu.toggle() end
+	S.leave = leave
 	if not GameMenu.open and (pressed(K.menu, true) or S.pad_new("menu")) and not S.rebind then GameMenu.toggle() snd("basic_move_sound_short_1", 0.4) end
 	if S.greet then
 		if GameMenu.open or C.powers then S.greet = nil
@@ -3091,7 +3125,6 @@ vise.on_tick(function(dt)
 		local cut = S.heat and not S.beam and S.beam_cut and (S.gun or not S.lock) and C.heat_mode ~= 4 and not face
 		if cut then f += B.CUT end
 		if S.freelook then f += B.FREELOOK end
-		if Carry.held and not Carry.held.ped then f += B.CARRY end
 		local marked
 		if S.lock_at and S.lock and not plain and not S.gun then f += B.LOCK target, marked = target or S.lock_at, S.lock end
 		if C.crosshair and not plain and not S.gun then f += B.HAIR end

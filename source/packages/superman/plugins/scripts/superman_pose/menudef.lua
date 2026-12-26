@@ -1,6 +1,6 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.2", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.3", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.UNITS, D.SPEED = {"mph", "km/h"}, {2.23694, 3.6}
@@ -36,6 +36,7 @@ D.PAD = {
 }
 D.PAD_ON, D.PAD_PS, D.PAD_OTHER = 65536, 131072, 262144
 D.KEY_RANGE = 1024
+D.ESC_PAD = 1023
 D.PADS = {
 	{"menu", "Open this menu", 43}, {"powers", "Powers on / off", 0},
 	{"fly", "Take off / land", 33}, {"up", "Fly up", 4}, {"down", "Fly down", 3}, {"fast", "Fast (again: faster)", 41},

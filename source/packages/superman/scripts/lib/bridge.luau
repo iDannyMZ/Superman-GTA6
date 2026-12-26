@@ -1,7 +1,7 @@
 --!nocheck
 local Bridge = {}
 local NAMES = {"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez", "sm_er", "sm_ed",
-	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_pad", "sm_key", "sm_fov", "sm_cam", "sm_dial",
+	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_pad", "sm_ps", "sm_key", "sm_fov", "sm_cam", "sm_dial",
 	"sm_gore", "sm_cut", "sm_cutn", "sm_cutr", "sm_sea", "sm_lng", "sm_beam", "sm_tgt", "sm_shell", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4",
 	"sm_ok", "sm_cn", "sm_cv", "sm_ck", "sm_gn", "sm_gv", "sm_gk", "sm_vw",
 	}
@@ -15,7 +15,6 @@ Bridge.CHEST, Bridge.LEFT = 524288, 1048576
 Bridge.WAKE = 2097152
 Bridge.RAY = 4194304
 Bridge.FREELOOK = 268435456
-Bridge.CARRY = 1073741824
 Bridge.CUT = 536870912
 Bridge.BLAST = 8388608
 Bridge.HELD = 134217728

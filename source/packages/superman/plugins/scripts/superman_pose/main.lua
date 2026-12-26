@@ -8,16 +8,16 @@ local floor, sin, cos, sqrt, abs, min, max, rand = math.floor, math.sin, math.co
 local function h32(name) local v = vh.joaat(name) if v >= 2147483648 then v = v - 4294967296 end return v end
 local KEY = {}
 for _, n in ipairs({"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez",
-	"sm_er", "sm_ed", "sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_pad", "sm_key", "sm_lng", "sm_dial", "sm_beam", "sm_tgt", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4"}) do KEY[n] = h32(n) end
+	"sm_er", "sm_ed", "sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_pad", "sm_ps", "sm_key", "sm_lng", "sm_dial", "sm_beam", "sm_tgt", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4"}) do KEY[n] = h32(n) end
 for i = 1, 12 do KEY["sm_m" .. i] = h32("sm_m" .. i) end
 KEY.sm_ok, KEY.sm_vw = h32("sm_ok"), h32("sm_vw")
 local B = {POWERS = 1, FLYING = 2, HEAT = 4, EYES = 8, CHARGE = 64, HUD = 128, BIG = 256,
 	AIM = 512, HAND = 1024, LOCK = 2048, HAIR = 65536, LOOK = 131072, FREE = 262144, CHEST = 524288, LEFT = 1048576, HELD = 134217728, FREELOOK = 268435456}
 local away_t = -1e9
-local function away(now)
+local function away(now, seen, open)
 	local pad = vh.pad() or {}
-	if vh.key_down("0x1B") or vh.key_down("V") or pad.start or pad.back then away_t = now end
-	return now - away_t < 700
+	if vh.key_down("0x1B") or pad.start or not open and (vh.key_down("V") or pad.back or seen < 0) then away_t = now end
+	return now - away_t < 2500
 end
 local function bit(f, b) return (f // b) % 2 == 1 end
 local function get(p, name)
@@ -790,7 +790,7 @@ vh.on_frame(function()
 	Nib.draw(LENT, p, now)
 	rec = {}
 	draw_beams(p, f, target, now)
-	local gone = not open and away(now)
+	local gone = away(now, get(p, "sm_pad"), open)
 	local lock, look = bit(f, B.LOCK) and not gone, bit(f, B.LOOK) and not gone
 	draw_mark(p, target, target and (lock and 1 or look and not bit(f, B.AIM) and 2) or 0, now)
 	if not gone then draw_caller(p, now) end

@@ -31,8 +31,8 @@ local again, pad_was, mouse_was = {}, {}, {}
 local by_pad = false
 local MOUSE = {left = 1, right = 2, middle = 4}
 local ps, quiet = false, {}
-local function read(seen, now)
-	ps = seen // Def.PAD_PS % 2 == 1
+local function read(seen, now, sony)
+	ps = seen // Def.PAD_PS % 2 == 1 or seen >= Def.PAD_OTHER and sony == 1
 	if seen < Def.PAD_ON or not ps and seen < Def.PAD_OTHER and vh.pad() then return vh.pad() or {} end
 	local pad = {}
 	for i, b in ipairs(Def.PAD) do
@@ -66,7 +66,7 @@ local function read_key(waiting, mkey, now, pad)
 		if pad[b] and (still or not pad_was[b]) and (not waiting or b == "b") then
 			again[b] = now + (still and 70 or 400)
 			if not hit and not vh.key_down(name(vk)) then by_pad = true end
-			hit = waiting and 0x1B or vk
+			hit = waiting and 255 or vk
 		end
 		pad_was[b] = pad[b]
 	end
@@ -77,9 +77,11 @@ local function read_pad(fresh, now, pad)
 	if fresh then first, sent, since = nil, false, now end
 	local mouse = vh.mouse() or {}
 	for b in pairs(PAD) do pad_was[b], again[b] = pad[b], nil end
-	if sent then return end
+	if sent and now - sent < 1000 then return end
+	if sent then sent, since = false, now end
 	if first then since = now end
-	if vh.key_pressed(name(0x1B)) or now - since > 6000 then sent = true return 0 end
+	if vh.key_pressed(name(0x1B)) then sent = now return Def.ESC_PAD end
+	if now - since > 6000 then sent = now return 0 end
 	local typing = fresh or mouse.left or mouse.right or mouse.middle
 	for vk = 5, 254 do if (vk < 0xC3 or vk > 0xDA) and vh.key_down(name(vk)) then typing = true break end end
 	local hit
@@ -95,7 +97,7 @@ local function read_pad(fresh, now, pad)
 			first = i
 		end
 	end
-	if hit then sent = true end
+	if hit then sent = now end
 	return hit
 end
 local ARC = {}
@@ -213,9 +215,10 @@ function M.draw(get, now, put)
 	local head = get("sm_menu")
 	if head % 2 == 0 then
 		opened_at, bar_y = nil, nil
+		if get("sm_pad") < 0 or last_key == 0x1B or vh.key_down("0x1B") then closed_at, last_key = -1e9, nil end
 		local held = last_key and vh.key_down(name(last_key))
 		if last_key and not held then
-			local pad = read(get("sm_pad"), now)
+			local pad = read(get("sm_pad"), now, get("sm_ps"))
 			for b, vk in pairs(PAD) do if pad[b] and vk == last_key then held = true end end
 		end
 		if now - closed_at < 250 or held then vh.block_input("keyboard") vh.block_input("pad") else last_key = nil end
@@ -232,7 +235,7 @@ function M.draw(get, now, put)
 	local rows = def.rows
 	local for_pad = waiting and rows[cur] and rows[cur][3] == "pad"
 	local k
-	local pad = read(get("sm_pad"), now)
+	local pad = read(get("sm_pad"), now, get("sm_ps"))
 	if for_pad then k = read_pad(not pad_waits, now, pad) else k = read_key(waiting, get("sm_mkey"), now, pad) end
 	pad_waits = for_pad
 	if k and now - opened_at > 100 then
