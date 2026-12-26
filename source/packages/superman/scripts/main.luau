@@ -165,9 +165,9 @@ local function watch_units(h)
 	local _, _, z = nat("ENTITY::GET_ENTITY_ROTATION", "h,i32->v3", h, 2)
 	if z and abs(z) > 3.3 and not rot_deg then rot_deg = true vise.log("superman: entity rotation is in degrees") end
 end
-local function set_rot(h, pitch, yaw, roll)
+local function set_rot(h, pitch, yaw, roll, walks)
 	local f = rot_deg and (1 / RAD) or 1
-	nat("ENTITY::SET_ENTITY_ROTATION", "h,v3,i32,b->", h, pitch * f, (roll or 0) * f, yaw * f, 2, true)
+	nat("ENTITY::SET_ENTITY_ROTATION", "h,v3,i32,b->", h, pitch * f, (roll or 0) * f, yaw * f, 2, not walks)
 end
 local CONTROLS = {}
 local function block(...)
@@ -1592,14 +1592,15 @@ function S.lock_yaw()
 	if d and d[1] * d[1] + d[2] * d[2] > 0.25 then return math.atan2(-d[1], d[2]) end
 end
 local function face_camera(h)
-	if S.flying or S.steered then return end
+	local steps = S.steps(S.pose_state)
+	if S.flying or S.steered and not steps then return end
 	local _, _, yaw = cam()
 	yaw = S.lock_yaw() or yaw
 	local off = yaw - (S.faced or 0)
-	if S.pose_state ~= "laser" then S.stood = nil elseif S.stood and abs(math.atan2(sin(off), cos(off))) < 0.02 then return end
-	set_rot(h, 0, yaw)
+	if S.pose_state ~= "laser" and not steps then S.stood = nil elseif S.stood and abs(math.atan2(sin(off), cos(off))) < (steps and 0.002 or 0.02) then return end
+	set_rot(h, 0, yaw, 0, steps)
 	S.faced = yaw
-	S.stood = S.pose_state == "laser"
+	S.stood = S.pose_state == "laser" or steps
 end
 Fx.scale = careful("GRAPHICS::SET_PARTICLE_FX_LOOPED_SCALE", "i32,f32->")
 Fx.evo = careful("GRAPHICS::SET_PARTICLE_FX_LOOPED_EVOLUTION", "i32,i32,f32->")
@@ -1858,7 +1859,7 @@ local function heat_vision(h, dt)
 		end
 	end
 end
-local function busy() return GameMenu.open or Moves.now ~= nil or Driver.busy() end
+local function busy() return GameMenu.open or S.wheel or Moves.now ~= nil or Driver.busy() end
 local function key(k) return not busy() and vise.input.is_down(k) end
 local press_cache, press_tick = {}, -1
 local function pressed(k, always)
@@ -1871,6 +1872,34 @@ local function pressed(k, always)
 end
 function S.drain()
 	for id, k in pairs(K) do if id ~= "powers" and id ~= "menu" then pressed(k, true) end end
+end
+S.WHEEL_KEYS = {9, 20, 4, 5, 6, "DPAD_LEFT", "DPAD_RIGHT", "DPAD_UP", "DPAD_DOWN"}
+for vk = 0x30, 0x5A do if vk < 0x3A or vk > 0x40 then table.insert(S.WHEEL_KEYS, vk) end end
+vise.events.on("vi_emotes:pose", function(m)
+	if type(m) ~= "table" or m.cmd ~= "wheel" and m.cmd ~= "wheel_ka" and m.cmd ~= "wheel_lock" then return end
+	S.wheel_told = (m.cmd == "wheel_ka" or m.open == "1" or m.hold == "1") and clock or nil
+end)
+function S.wheel_tick()
+	local function down(k) if type(k) == "string" then return vise.input.pad_is_down(k) end return vise.input.is_down(k) end
+	local slow = not S.slow and (nat("MISC::_GET_SCRIPT_TIME_SCALE", "->f32") or 1) < 0.95
+	if not slow then S.wheel_key = nil
+	elseif not S.wheel_slow then
+		for _, k in ipairs(S.WHEEL_KEYS) do
+			local his = false
+			for id, v in pairs(K) do his = his or v == k and id ~= "freelook" end
+			if not his and down(k) then S.wheel_key = k break end
+		end
+	elseif S.wheel_key and not down(S.wheel_key) then S.wheel_key = nil end
+	S.wheel_slow = slow
+	if S.wheel_key or S.wheel_told and clock - S.wheel_told < 1.5 then S.wheel_t = clock end
+	local open = clock - (S.wheel_t or -9) < 0.3
+	if open and not S.wheel then
+		vise.log("superman: another mod's wheel is open, the keys are its own")
+		if clock - (S.freelook_t or -9) < 0.3 then S.freelook, S.freelook_t = not S.freelook, nil end
+		S.stance_off = clock + S.MOOD_S
+	end
+	S.wheel = open
+	if open then S.drain() end
 end
 S.pads, S.pad_was, S.pad_read = {}, {}, {}
 for _, b in ipairs(Def.PADS) do S.pads[b[1]] = b[3] end
@@ -2189,12 +2218,30 @@ function S.fights(yaw, v)
 	return Poses.there(want) and want or nil
 end
 S.OTHER = {0x20, 0x46, 0x43, 0x09, 0x11, 0x45, 0x51, 0x52, 0x02}
-function S.stand(h)
-	local was = S.pose_state
-	if was and was ~= "laser" and was ~= "stance" then return end
+function S.steps(pose) return pose ~= nil and string.sub(pose, 1, 5) == "walk_" end
+function S.stride()
+	for _, k in ipairs(S.OTHER) do if key(k) then return nil end end
+	local x = pad_axis("LX") + (key(K.d) and 1 or 0) - (key(K.a) and 1 or 0)
+	local y = pad_axis("LY") + (key(K.w) and 1 or 0) - (key(K.s) and 1 or 0)
+	if abs(x) + abs(y) <= 0.2 then return S.steps(S.pose_state) and S.pose_state or nil end
+	local _, _, yaw = cam()
+	local to = (math.atan2(-x, y) + yaw - (S.lock_yaw() or yaw)) / (math.pi / 4)
+	local now = S.steps(S.pose_state) and tonumber(string.sub(S.pose_state, 6, 6))
+	if not now or abs((to - now + 4) % 8 - 4) > 0.65 then now = floor(to + 0.5) % 8 end
+	return "walk_" .. now .. (key(0x10) and "+" or "")
+end
+function S.stand(h, dt)
+	local was, steps = S.pose_state, nil
+	local k = S.flying and 0 or clamp((S.held_up or 0) + (S.steps(was) and dt or -dt) * 4, 0, 1)
+	if k > 0 or (S.held_up or 0) > 0 then Poses.upright(h, k, tag_at, Carry.bone_tag) end
+	S.held_up = k
+	if was and was ~= "laser" and was ~= "stance" and not S.steps(was) then return end
 	local want
-	if S.heat then want = "laser" elseif S.time - (S.struck_t or -99) < S.MOOD_S and S.time > (S.stance_off or 0) then want = "stance" end
-	if want and (S.flying or S.steered or S.gun or S.charge or S.sprint or S.dash or S.hop_t or S.down() or S.dazed or S.arc or Carry.held or Carry.foot
+	if S.heat then
+		if S.steered then steps = S.stride() end
+		want = steps or "laser"
+	elseif S.time - (S.struck_t or -99) < S.MOOD_S and S.time > (S.stance_off or 0) then want = "stance" end
+	if want and (S.flying or S.steered and not steps or S.gun or S.charge or S.sprint or S.dash or S.hop_t or S.down() or S.dazed or S.arc or Carry.held or Carry.foot
 		or Moves.now or Driver.busy()) then want = nil end
 	if want == "stance" then
 		local other = false
@@ -2202,9 +2249,9 @@ function S.stand(h)
 		for i in ipairs(Def.PAD) do other = other or S.pad_button(i) > 0.5 end
 		if other then S.stance_off, want = S.time + 1.5, nil end
 	end
-	if want and ((nat("ENTITY::GET_ENTITY_SPEED", "h->f32", h) or 0) > 0.6 or nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true or nat("PED::IS_PED_RAGDOLL", "h->b", h) == true
+	if want and (not steps and S.held_up == 0 and (nat("ENTITY::GET_ENTITY_SPEED", "h->f32", h) or 0) > 0.6 or nat("ENTITY::IS_ENTITY_IN_AIR", "h->b", h) == true or nat("PED::IS_PED_RAGDOLL", "h->b", h) == true
 		or S.swims(h) == true or not Poses.there(want)) then want = nil end
-	if want ~= was then set_pose(want, was == "laser" and (want and 0.4 or 0.45) or was and 0.3 or nil) end
+	if want ~= was then set_pose(want, (steps or S.steps(was)) and 0.25 or was == "laser" and (want and 0.4 or 0.45) or was and 0.3 or nil) end
 end
 function S.fly_cam(h, dir, far)
 	local skip, see = {Anchor.object() or false, Carry.held and Carry.held.e or false}, cam()
@@ -2228,7 +2275,7 @@ local function flight(h, dt)
 	vert += pad_down("up") - pad_down("down")
 	f, sd, vert = clamp(f, -1, 1), clamp(sd, -1, 1), clamp(vert, -1, 1)
 	if pressed(K.freelook) or pad_hit("freelook") then
-		S.freelook = not S.freelook
+		S.freelook, S.freelook_t = not S.freelook, clock
 		vise.log("superman: freelook " .. (S.freelook and "on" or "off"))
 	end
 	if S.beside then
@@ -2826,11 +2873,12 @@ vise.on_tick(function(dt)
 		if GameMenu.open then GameMenu.toggle() end
 		S.greet = S.greet and S.time
 	end
+	S.wheel_tick()
 	local kept = S.pad_foreign or Def.PAGES[GameMenu.page].id == "p_pad"
 	local leave = vise.input.pad_is_down("START") or not kept and (vise.input.pad_is_down("BACK") or vise.input.pad_is_down("TOUCHPAD"))
 	if leave and not S.leave and GameMenu.open then GameMenu.toggle() end
 	S.leave = leave
-	if not GameMenu.open and (pressed(K.menu, true) or S.pad_new("menu")) and not S.rebind then GameMenu.toggle() snd("basic_move_sound_short_1", 0.4) end
+	if not GameMenu.open and not S.wheel and (pressed(K.menu, true) or S.pad_new("menu")) and not S.rebind then GameMenu.toggle() snd("basic_move_sound_short_1", 0.4) end
 	if S.greet then
 		if GameMenu.open or C.powers then S.greet = nil
 		elseif nat("CAMERA::IS_SCREEN_FADED_IN", "->b") ~= true or nat("DLC::GET_IS_LOADING_SCREEN_ACTIVE", "->b") == true
@@ -2850,7 +2898,7 @@ vise.on_tick(function(dt)
 	if not C.powers or GameMenu.open then S.drain() end
 	if not S.flying then pressed(K.freelook, true) end
 	pressed(K.vehicle, true)
-	if not GameMenu.open and (pressed(K.powers, true) or S.pad_new("powers")) then powers(not C.powers) end
+	if not GameMenu.open and not S.wheel and (pressed(K.powers, true) or S.pad_new("powers")) then powers(not C.powers) end
 	if not C.powers then
 		if S.flying then land(h, false) end
 		if S.bridge_on then S.bridge_on = false Bridge.clear(h) end
@@ -2911,7 +2959,7 @@ vise.on_tick(function(dt)
 	S.view_look(h, dt)
 	local spd = 0
 	if in_car then
-		if S.pose_state == "stance" or S.pose_state == "laser" then set_pose(nil) end
+		if S.pose_state == "stance" or S.pose_state == "laser" or S.steps(S.pose_state) then set_pose(nil) end
 		S.shake_off(h)
 		S.view_off()
 		if S.woozy_t and S.time > S.woozy_t then S.steady(h) end
@@ -3094,7 +3142,7 @@ vise.on_tick(function(dt)
 		S.steered = key(K.w) or key(K.a) or key(K.s) or key(K.d) or abs(pad_axis("LX")) + abs(pad_axis("LY")) > 0.2
 		if heat_on then heat_vision(h, dt) else burn_at(nil) end
 		S.face(h, heat_on and S.aim or nil, dt)
-		S.stand(h)
+		S.stand(h, dt)
 	end
 	Carry.cfg, Carry.fx, Carry.sound, Carry.flying = C, Fx, snd, S.flying
 	Carry.half_turn = rot_deg and 180 or math.pi

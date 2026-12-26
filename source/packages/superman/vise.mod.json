@@ -2,7 +2,7 @@
   "schema": "vise.mod.v1",
   "id": "superman",
   "name": "SuperGTA",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "entry": "scripts/main.luau",
   "load_order": 0,
   "plugins": [

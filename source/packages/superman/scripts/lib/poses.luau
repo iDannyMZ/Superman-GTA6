@@ -45,6 +45,12 @@ local STATES = {
 	lift = {clip = own("holdup"), rate = LOOP, blend_in = 0.25, bones = {}},
 	run = {clip = own("run"), blend_in = 0.15, blend_out = 0.2, bones = {}},
 }
+for i, way in ipairs({"fwd_0", "fwd_-45", "fwd_-90", "bwd_-135", "bwd_180", "bwd_135", "fwd_90", "fwd_45"}) do
+	for more, d in pairs({[""] = {"move", 1.15}, ["+"] = {"move_fast", 1.7}}) do
+		STATES["walk_" .. i - 1 .. more] = {clip = {"gameplay@melee@loco@male_character@jason@strafe@normal@unarmed@" .. d[1] .. "@stance_left_wide", "move_" .. way},
+			rate = d[2], legs = true, blend_in = 0.25, blend_out = 0.25, bones = {}}
+	end
+end
 local JASON = "gameplay@melee@unarmed@chr_jason@"
 local ONCE = {
 	punch = {clip = {JASON .. "combat", "att_d3_punch_high_overhand_v1"}, ms = 380, bones = {}},
@@ -108,6 +114,57 @@ local function turns(pid, bones, ttl)
 	end
 end
 Poses.turns = turns
+local STANCE = {
+	skel_spine0 = {-0.0130, -0.0062, 0.0365, 0.9992}, skel_spine1 = {0.0115, -0.0057, -0.0628, 0.9979}, skel_spine2 = {0.0123, -0.0037, 0.0089, 0.9999},
+	skel_spine3 = {-0.0058, 0.0040, -0.0092, 0.9999}, skel_spine4 = {-0.0353, 0.0053, 0.1699, 0.9848}, skel_spine5 = {-0.0283, 0.0103, 0.2417, 0.9699},
+	skel_spine6 = {0, 0, 0.1121, 0.9937},
+	skel_l_clavicle = {-0.1075, -0.7125, -0.2656, 0.6405}, skel_l_upperarm = {0.0373, -0.4525, 0.1786, 0.8729},
+	skel_l_forearm = {-0.0081, -0.0886, 0.2022, 0.9753}, skel_l_hand = {0.0238, 0.0335, 0.0623, 0.9972},
+	skel_r_clavicle = {0.1057, 0.7734, -0.2396, 0.5772}, skel_r_upperarm = {-0.1854, 0.4042, 0.0686, 0.8930},
+	skel_r_forearm = {0.0315, 0.0618, 0.3279, 0.9422}, skel_r_hand = {-0.1676, 0.0233, -0.0149, 0.9855},
+}
+local HIPS = {-0.0680, -0.7071, -0.0306, 0.7032}
+local function times(a, b)
+	return {a[4] * b[1] + a[1] * b[4] + a[2] * b[3] - a[3] * b[2], a[4] * b[2] - a[1] * b[3] + a[2] * b[4] + a[3] * b[1],
+		a[4] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[4], a[4] * b[4] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3]}
+end
+local function between(p, c)
+	local m = {}
+	for i = 1, 3 do m[i] = {} for j = 1, 3 do m[i][j] = c[i][1] * p[j][1] + c[i][2] * p[j][2] + c[i][3] * p[j][3] end end
+	local x, y, z, w = m[1][1], m[2][2], m[3][3], 0
+	local q = {math.sqrt(math.max(0, 1 + x - y - z)), math.sqrt(math.max(0, 1 - x + y - z)), math.sqrt(math.max(0, 1 - x - y + z)), math.sqrt(math.max(0, 1 + x + y + z))}
+	if m[2][3] < m[3][2] then q[1] = -q[1] end
+	if m[3][1] < m[1][3] then q[2] = -q[2] end
+	if m[1][2] < m[2][1] then q[3] = -q[3] end
+	for i = 1, 4 do w += q[i] * q[i] end
+	w = math.sqrt(w)
+	for i = 1, 4 do q[i] = q[i] / w end
+	return q
+end
+local function axes(h, n, tag_at)
+	local o, m = tag_at(h, n), {}
+	for i, d in ipairs({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}) do
+		local p = o and tag_at(h, n, d[1], d[2], d[3])
+		if not p then return end
+		local x, y, z = p[1] - o[1], p[2] - o[2], p[3] - o[3]
+		local l = math.sqrt(x * x + y * y + z * z)
+		if l < 0.01 then return end
+		m[i] = {x / l, y / l, z / l}
+	end
+	return m
+end
+function Poses.upright(h, k, tag_at, tag)
+	if not pose_api then return end
+	if k <= 0 then for b in pairs(STANCE) do pcall(pose_api.clear, h, b) end return end
+	local root, low = axes(h, tag("SKEL_ROOT"), tag_at), axes(h, tag("SKEL_Spine_Root"), tag_at)
+	for b, q in pairs(STANCE) do
+		if b == "skel_spine0" and root and low then
+			local is = between(root, low)
+			q = times(times({-is[1], -is[2], -is[3], is[4]}, HIPS), q)
+		end
+		pcall(pose_api.set, h, b, {rot = {x = q[1], y = q[2], z = q[3], w = q[4]}, additive = false, weight = k, ttl = 150})
+	end
+end
 local function gone(h, c, out, left)
 	vise.timer.after(out * 1000 + 150, function()
 		if playing and playing[1] == c[1] and playing[2] == c[2] then return end
@@ -160,7 +217,7 @@ function Poses.apply(h, pid, state, blend, phase)
 		if want and h then
 			local ok, r = pcall(vise.anim.play, h, want[1], want[2], {loop = not d.once, hold_last_frame = d.once,
 				blend_in = blend or d.blend_in or 0.25, blend_out = d.once and (d.blend_out or 0.25) or 1.5, rate = d.rate, start_phase = phase or d.phase, auto_request = true,
-				ik_flags = vise.anim.ik_flags and vise.anim.ik_flags.DISABLE_LEG_IK or nil})
+				ik_flags = not d.legs and vise.anim.ik_flags and vise.anim.ik_flags.DISABLE_LEG_IK or nil})
 			vise.log(string.format("superman: clip %s/%s -> %s %s", want[1], want[2], tostring(ok),
 				type(r) == "table" and tostring(r.status) or tostring(r)))
 			if ok and type(r) == "table" and r.status ~= "unavailable" then
