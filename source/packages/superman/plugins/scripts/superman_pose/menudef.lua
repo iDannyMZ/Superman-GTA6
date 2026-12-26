@@ -1,6 +1,6 @@
 --!nocheck
 local D = {}
-D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.1", "DannyMZ"
+D.NAME, D.VERSION, D.AUTHOR = "SuperGTA", "v1.2.2", "DannyMZ"
 D.PUBLIC = true
 D.ROWS = 12
 D.UNITS, D.SPEED = {"mph", "km/h"}, {2.23694, 3.6}
@@ -25,13 +25,17 @@ D.BINDS = {
 	{"freelook", "Look around freely"}, {"w", "Forward"}, {"s", "Back"}, {"a", "Left"}, {"d", "Right"},
 }
 D.PAD = {
-	{"LB", "lb", "LB", keys = {9}}, {"RB", "rb", "RB", keys = {81, 6}}, {"LT", "lt", "LT", keys = {2}, axis = true}, {"RT", "rt", "RT", keys = {1}, axis = true},
-	{"A", "a", "A", keys = {16, 13}}, {"B", "b", "B", keys = {82, 8}}, {"X", "x", "X", keys = {32, 88}}, {"Y", "y", "Y", keys = {70}},
-	{"LS", "ls", "LS", keys = {17}}, {"RS", "rs", "RS", keys = {67, 4}},
+	{"LB", "lb", "LB", keys = {9}, ps = "L1"}, {"RB", "rb", "RB", keys = {81, 6}, ps = "R1"},
+	{"LT", "lt", "LT", keys = {2}, axis = true, ps = "L2"}, {"RT", "rt", "RT", keys = {1}, axis = true, ps = "R2"},
+	{"A", "a", "A", keys = {16, 13}, ps = "Cross"}, {"B", "b", "B", keys = {82, 8}, ps = "Circle"},
+	{"X", "x", "X", keys = {32, 88}, ps = "Square"}, {"Y", "y", "Y", keys = {70}, ps = "Triangle"},
+	{"LS", "ls", "LS", keys = {17}, ps = "L3"}, {"RS", "rs", "RS", keys = {67, 4}, ps = "R3"},
 	{"DPAD_UP", "up", "D-pad up", keys = {38}}, {"DPAD_DOWN", "down", "D-pad down", keys = {40}},
 	{"DPAD_LEFT", "left", "D-pad left", keys = {37}}, {"DPAD_RIGHT", "right", "D-pad right", keys = {39, 69}},
-	{"BACK", "back", "View", keys = {86}},
+	{"BACK", "back", "View", keys = {86}, ps = "Share"}, {"TOUCHPAD", "touchpad", "Touchpad", keys = {}, ps = "Touchpad"},
 }
+D.PAD_ON, D.PAD_PS, D.PAD_OTHER = 65536, 131072, 262144
+D.KEY_RANGE = 1024
 D.PADS = {
 	{"menu", "Open this menu", 43}, {"powers", "Powers on / off", 0},
 	{"fly", "Take off / land", 33}, {"up", "Fly up", 4}, {"down", "Fly down", 3}, {"fast", "Fast (again: faster)", 41},
@@ -40,13 +44,21 @@ D.PADS = {
 	{"eyes", "Glowing eyes", 0},
 	{"vehicle", "Car: driver out / get in", 0}, {"freelook", "Look around freely", 0},
 }
-function D.pad_ok(v)
-	return type(v) == "number" and (v == 0 or v > 0 and v < 256 and v % 1 == 0 and D.PAD[v % 16] ~= nil and v // 16 ~= v % 16)
+function D.pad_code(i, with) return i < 16 and with < 16 and with * 16 + i or 256 + with * 32 + i end
+function D.pad_parts(v)
+	if v < 256 then return v % 16, v // 16 end
+	return (v - 256) % 32, (v - 256) // 32
 end
-function D.pad_name(v)
+function D.pad_ok(v)
+	if type(v) ~= "number" or v < 0 or v >= D.KEY_RANGE or v % 1 ~= 0 then return false end
+	local i, with = D.pad_parts(v)
+	return v == 0 or D.PAD[i] ~= nil and (with == 0 or D.PAD[with] ~= nil) and i ~= with and v == D.pad_code(i, with)
+end
+function D.pad_name(v, ps)
 	if not D.pad_ok(v) or v == 0 then return D.T("none") end
-	local s = D.T(D.PAD[v % 16][3])
-	return v < 16 and s or D.T(D.PAD[v // 16][3]) .. " + " .. s
+	local function label(b) return ps and b.ps or D.T(b[3]) end
+	local i, with = D.pad_parts(v)
+	return (with > 0 and label(D.PAD[with]) .. " + " or "") .. label(D.PAD[i])
 end
 D.PAGES = {
 	{id = "home", title = "MAIN MENU", rows = {

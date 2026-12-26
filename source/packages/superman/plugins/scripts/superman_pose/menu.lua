@@ -30,7 +30,19 @@ local PAD = {up = 0x26, down = 0x28, left = 0x25, right = 0x27, a = 0x0D, b = 0x
 local again, pad_was, mouse_was = {}, {}, {}
 local by_pad = false
 local MOUSE = {left = 1, right = 2, middle = 4}
-local function read_key(waiting, mkey, now)
+local ps, quiet = false, {}
+local function read(seen, now)
+	ps = seen // Def.PAD_PS % 2 == 1
+	if seen < Def.PAD_ON or not ps and seen < Def.PAD_OTHER and vh.pad() then return vh.pad() or {} end
+	local pad = {}
+	for i, b in ipairs(Def.PAD) do
+		for _, vk in ipairs(b.keys) do if vk > 4 and vh.key_down(name(vk)) then quiet[i] = now + 200 end end
+		local down = seen // 2 ^ (i - 1) % 2 == 1 and now >= (quiet[i] or 0)
+		if b.axis then pad[b[2]] = down and 1 or 0 else pad[b[2]] = down end
+	end
+	return pad
+end
+local function read_key(waiting, mkey, now, pad)
 	local hit
 	if waiting then
 		for vk = 5, 254 do if (vk < 0xC3 or vk > 0xDA) and vh.key_pressed(name(vk)) then hit = vk break end end
@@ -49,7 +61,6 @@ local function read_key(waiting, mkey, now)
 		mouse_was[b] = mouse[b] or false
 	end
 	if hit then by_pad = false end
-	local pad = vh.pad() or {}
 	for b, vk in pairs(PAD) do
 		local still = pad[b] and pad_was[b] and KEYS[vk] and again[b] and now >= again[b] and not vh.key_down(name(vk))
 		if pad[b] and (still or not pad_was[b]) and (not waiting or b == "b") then
@@ -62,9 +73,9 @@ local function read_key(waiting, mkey, now)
 	return hit
 end
 local first, old, sent, since = nil, {}, false, 0
-local function read_pad(fresh, now)
+local function read_pad(fresh, now, pad)
 	if fresh then first, sent, since = nil, false, now end
-	local pad, mouse = vh.pad() or {}, vh.mouse() or {}
+	local mouse = vh.mouse() or {}
 	for b in pairs(PAD) do pad_was[b], again[b] = pad[b], nil end
 	if sent then return end
 	if first then since = now end
@@ -77,10 +88,10 @@ local function read_pad(fresh, now)
 		if b.axis then d = (d or 0) > 0.5 end
 		if not d then
 			old[i] = nil
-			if first == i then hit, first = i, nil end
+			if first == i then hit, first = Def.pad_code(i, 0), nil end
 		elseif typing then old[i] = true if first == i then first = nil end
 		elseif not old[i] and first ~= i then
-			if first then hit = first * 16 + i break end
+			if first then hit = Def.pad_code(i, first) break end
 			first = i
 		end
 	end
@@ -191,7 +202,7 @@ local function value(row, v, y, on, waiting)
 		box(RIGHT - w, y - 12, w, 24, on and 0x6B5426FF or CAP, nil, 5) box(RIGHT - w, y - 12, w, 24, on and GOLD or EDGE, nil, 5, 1)
 		text(s, RIGHT - w / 2, y, 17, col, 1)
 	elseif kind == "pad" then
-		local s = on and waiting and T("press...") or Def.pad_name(v)
+		local s = on and waiting and T("press...") or Def.pad_name(v, ps)
 		local w = max(24, min(130, wide(s, 16)) + 14)
 		box(RIGHT - w, y - 12, w, 24, on and 0x6B5426FF or CAP, nil, 5) box(RIGHT - w, y - 12, w, 24, on and GOLD or EDGE, nil, 5, 1)
 		text(s, RIGHT - w / 2, y, 16, v == 0 and not (on and waiting) and DIM or col, 1, 130)
@@ -204,7 +215,7 @@ function M.draw(get, now, put)
 		opened_at, bar_y = nil, nil
 		local held = last_key and vh.key_down(name(last_key))
 		if last_key and not held then
-			local pad = vh.pad() or {}
+			local pad = read(get("sm_pad"), now)
 			for b, vk in pairs(PAD) do if pad[b] and vk == last_key then held = true end end
 		end
 		if now - closed_at < 250 or held then vh.block_input("keyboard") vh.block_input("pad") else last_key = nil end
@@ -221,11 +232,12 @@ function M.draw(get, now, put)
 	local rows = def.rows
 	local for_pad = waiting and rows[cur] and rows[cur][3] == "pad"
 	local k
-	if for_pad then k = read_pad(not pad_waits, now) else k = read_key(waiting, get("sm_mkey"), now) end
+	local pad = read(get("sm_pad"), now)
+	if for_pad then k = read_pad(not pad_waits, now, pad) else k = read_key(waiting, get("sm_mkey"), now, pad) end
 	pad_waits = for_pad
 	if k and now - opened_at > 100 then
 		last_key = not for_pad and k or nil
-		put("sm_key", (get("sm_key") // 256 + 1) % 4194304 * 256 + k)
+		put("sm_key", (get("sm_key") // Def.KEY_RANGE + 1) % 1048576 * Def.KEY_RANGE + k)
 	elseif k then again = {} end
 	local sw, sh = vh.screen()
 	Z = U * (sw and sh and sw > 0 and sh > 0 and sh / sw or 0.5625)
@@ -269,7 +281,7 @@ function M.draw(get, now, put)
 		LEFT, foot + (for_pad and 34 or 40), 16, GREY, 340)
 	local x, y = LEFT, foot + 81
 	local out = page == 1 and T("Close") or T("Back", "Back (to the page before)")
-	local hints = waiting and {{"Esc", T("Cancel")}} or by_pad and {{T("D-pad"), T("Move, change")}, {"A", T("Select")}, {"B", out}} or {{"W S", T("Move")}, {"A D", T("Change")}, {"Enter", T("Select")}, {false, out}}
+	local hints = waiting and {{"Esc", T("Cancel")}} or by_pad and {{T("D-pad"), T("Move, change")}, {ps and "Cross" or "A", T("Select")}, {ps and "Circle" or "B", out}} or {{"W S", T("Move")}, {"A D", T("Change")}, {"Enter", T("Select")}, {false, out}}
 	local size, room = 14, 340 + 12
 	for _, k in ipairs(hints) do room = room - (k[1] and wide(k[1], 13) + 12 or 22) - 17 end
 	local all = 0

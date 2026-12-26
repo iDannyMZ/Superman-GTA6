@@ -8,7 +8,7 @@ local floor, sin, cos, sqrt, abs, min, max, rand = math.floor, math.sin, math.co
 local function h32(name) local v = vh.joaat(name) if v >= 2147483648 then v = v - 4294967296 end return v end
 local KEY = {}
 for _, n in ipairs({"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez",
-	"sm_er", "sm_ed", "sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key", "sm_lng", "sm_dial", "sm_beam", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4"}) do KEY[n] = h32(n) end
+	"sm_er", "sm_ed", "sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_pad", "sm_key", "sm_lng", "sm_dial", "sm_beam", "sm_tgt", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4"}) do KEY[n] = h32(n) end
 for i = 1, 12 do KEY["sm_m" .. i] = h32("sm_m" .. i) end
 KEY.sm_ok, KEY.sm_vw = h32("sm_ok"), h32("sm_vw")
 local B = {POWERS = 1, FLYING = 2, HEAT = 4, EYES = 8, CHARGE = 64, HUD = 128, BIG = 256,
@@ -575,6 +575,13 @@ local function draw_lock(p, target, lock)
 	local e = eyes(p)
 	sprite(lock and "target_red" or "target_yellow", x, y, 0.055 * max(0.3, min(1, 1 - (e and dist(e, target) or 25) / 50)), 1)
 end
+local tgt_was
+local function draw_mark(p, target, kind, now)
+	local w, h = picture()
+	local want = kind > 0 and kind + 4 * floor(((w and h and h > 0) and w / h or 1.7778) * 10000 + 0.5) or 0
+	if want ~= tgt_was then pcall(N, "DECORATOR::DECOR_SET_INT", p, KEY.sm_tgt, want) tgt_was = want end
+	if kind > 0 and get(p, "sm_beam") // 2 % 2 == 0 then draw_lock(p, live(p) or follow(target, now), kind == 1) end
+end
 local HAIR = {"hair_red", "hair_yellow", "hair_blue", "hair_white"}
 local hair_a = 0.59
 local function draw_hair(look, lock, chosen)
@@ -610,7 +617,7 @@ local function draw_beams(p, f, target, now)
 	shot.grown = level > 0 and min(level, (shot.grown or 0) + min(0.1, (now - (shot.at or now)) / 1000)) or 0
 	shot.at = now
 	local grown = shot.grown * shot.grown * (3 - 2 * shot.grown)
-	if get(p, "sm_beam") == 1 and grown == 0 then return end
+	if get(p, "sm_beam") % 2 == 1 and grown == 0 then return end
 	if shot.since and target then
 		local big = bit(shot.f, B.BIG)
 		local age = now - shot.since
@@ -635,7 +642,7 @@ local BLUE, GOLD, RED = {0x4E, 0x8E, 0xE9}, {0xF0, 0xC6, 0x5C}, {0xE8, 0x4B, 0x5
 local dial_kmh, dial_t = 0, -1e9
 local function draw_hud(f, kmh, val, unit, now, place)
 	local w, h = picture()
-	if place < 1 then place = 100098023 end
+	if place < 1 then place = 100098099 end
 	local U = 0.17 / 210 * (place // 1000000 / 100)
 	local Z = U * ((w and h and w > 0) and h / w or 0.5625)
 	local x, y = (place - 1) % 1000 / 100 * (1 - 210 * Z) + 105 * Z, (place - 1) // 1000 % 1000 / 100 * (1 - 210 * U) + 105 * U
@@ -683,6 +690,7 @@ local function draw_hud(f, kmh, val, unit, now, place)
 		vh.draw.rect(x - 105 * Z, y - 117 * U, 210 * Z * val, 0.004, 0xFFA020FF)
 	end
 end
+local HEALTH = vh.texture("hud_health.png")
 local hp_now, hp_t = 0, -1e9
 local function draw_hp(v, now, place)
 	if v < 1 then return end
@@ -690,16 +698,19 @@ local function draw_hp(v, now, place)
 	local Z = (w and h and w > 0) and h / w or 0.5625
 	local since, k = now - hp_t, max(0, min(1, (v - 1) / Def.SUPER))
 	hp_t, hp_now = now, since > 500 and k or hp_now + (k - hp_now) * (1 - math.exp(-min(50, since) / 90))
-	if place < 1 then place = 98051 end
-	local wide = 0.30 * Z
-	local x, y = (1 - wide) * ((place - 1) % 1000) / 100, min(0.986, 0.022 + 0.9694 * ((place - 1) // 1000) / 100)
-	local r = 0.005 * Z
-	Menu.round(x, y, wide, 0.010, 0x0B1322D0, nil, r, 0.005)
-	if hp_now > 0.02 then Menu.round(x, y, wide * hp_now, 0.010, 0xD22B2BFF, nil, r, 0.005) end
-	Menu.round(x, y, wide, 0.010, 0x8E9BB8C0, nil, r, 0.005, 0.001 * Z, 0.001)
-	local s = tostring(v - 1):reverse():gsub("(%d%d%d)(%d)", "%1,%2"):reverse()
-	vh.draw.text(Lang.text("SUPER HP"), x, y - 0.019, 0.015, 0xFFF0C4FF, 0)
-	vh.draw.text(s, x + wide, y - 0.019, 0.015, 0xFFFFFFFF, 2)
+	if place < 1 then place = 98023 end
+	local wide, tall, rx, ry, lx, ly = 0.264 * Z, 0.019, 0.004 * Z, 0.004, 0.003 * Z, 0.003
+	local x, y = (1 - wide) * ((place - 1) % 1000) / 100, 0.032 + 0.946 * ((place - 1) // 1000) / 100
+	Menu.round(x, y, wide, tall, 0x3C0404D8, nil, rx, ry)
+	if hp_now > 0.005 then
+		vh.draw.rect(x + lx, y + ly, (wide - 2 * lx) * hp_now, tall - 2 * ly, 0x9E0808FF)
+		vh.draw.rect(x + lx, y + ly, (wide - 2 * lx) * hp_now, (tall - 2 * ly) * 0.45, 0xF22A2AFF)
+	end
+	Menu.round(x, y, wide, tall, 0xE60A0AFF, nil, rx, ry, 0.0024 * Z, 0.0024)
+	if Lang.now or not HEALTH then
+		vh.draw.text(Lang.text("HEALTH"), x + 0.001, y - 0.0245, 0.0235, 200, 0, 2)
+		vh.draw.text(Lang.text("HEALTH"), x, y - 0.0265, 0.0235, 0xD6DCE4FF, 0, 2)
+	else vh.draw.image(HEALTH, x - 0.0035 * Z, y - 0.0325, 0.036 * 200 / 64 * Z, 0.036, 1) end
 end
 local NAMES = {vh.texture("lasermode_burn.png"), vh.texture("lasermode_slice.png"), vh.texture("lasermode_blast.png"), vh.texture("lasermode_headshot.png"), vh.texture("lasermode_burn_slice.png")}
 local type_was, type_t = nil, -1e9
@@ -743,7 +754,7 @@ vh.on_frame(function()
 	local p = N("PLAYER::PLAYER_PED_ID")
 	if p == nil then return end
 	local now = vh.ticks()
-	if p ~= ped_now then ped_now, turned, posed, last_ev = p, {}, nil, nil end
+	if p ~= ped_now then ped_now, turned, posed, last_ev, tgt_was = p, {}, nil, nil, nil end
 	local f = get(p, "sm_flags")
 	pcall(N, "DECORATOR::DECOR_SET_INT", p, KEY.sm_vw, floor(now) // 250 % 1000000 + 1)
 	local ver = get(p, "sm_ver")
@@ -781,8 +792,7 @@ vh.on_frame(function()
 	draw_beams(p, f, target, now)
 	local gone = not open and away(now)
 	local lock, look = bit(f, B.LOCK) and not gone, bit(f, B.LOOK) and not gone
-	if target and lock then draw_lock(p, live(p) or follow(target, now), true)
-	elseif target and look and not bit(f, B.AIM) then draw_lock(p, live(p) or follow(target, now), false) end
+	draw_mark(p, target, target and (lock and 1 or look and not bit(f, B.AIM) and 2) or 0, now)
 	if not gone then draw_caller(p, now) end
 	late[#late + 1], rec = rec, nil
 	while #late > max(0, min(3, get(p, "sm_laser") // 100 % 100)) + 1 do table.remove(late, 1) end

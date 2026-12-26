@@ -177,7 +177,7 @@ return {
 	["Space"] = {"Espacio", "Espaço", "Espace", "Leertaste", "Spazio", "Spacja", "Пробел", "Boşluk", "スペース", "스페이스", "空格", "空白鍵"},
 	["Up"] = {"Arriba", "Cima", "Haut", "Hoch", "Su", "W górę", "Вверх", "Yukarı", "上", "위", "上", "上"},
 	["Down"] = {"Abajo", "Baixo", "Bas", "Runter", "Giù", "W dół", "Вниз", "Aşağı", "下", "아래", "下", "下"},
-	["SUPER HP"] = {"SUPER HP", "SUPER HP", "SUPER HP", "SUPER HP", "SUPER HP", "SUPER HP", "SUPER HP", "SUPER HP", "SUPER HP", "SUPER HP", "SUPER HP", "SUPER HP"},
+	["HEALTH"] = {"SALUD", "VIDA", "SANTÉ", "GESUNDHEIT", "SALUTE", "ZDROWIE", "ЗДОРОВЬЕ", "SAĞLIK", "体力", "체력", "生命", "生命"},
 	["Burn + slice"] = {"Quemar y cortar", "Queimar e cortar", "Brûler et trancher", "Brennen + schneiden", "Brucia e taglia", "Ogień i cięcie", "Поджог и резка", "Yakma + kesme", "燃焼＋切断", "발화+절단", "燃烧+切割", "燃燒+切割"},
 	["Laser"] = {"Láser", "Laser", "Laser", "Laser", "Laser", "Laser", "Лазер", "Lazer", "レーザー", "레이저", "激光", "雷射"},
 	["LASER"] = {"LÁSER", "LASER", "LASER", "LASER", "LASER", "LASER", "ЛАЗЕР", "LAZER", "レーザー", "레이저", "激光", "雷射"},

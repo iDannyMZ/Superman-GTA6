@@ -48,7 +48,7 @@ function G.tick(sent)
 	local new = last ~= nil and sent ~= last
 	last = sent
 	if not new then return end
-	local vk = sent % 256
+	local vk = sent % Def.KEY_RANGE
 	if G.hooks.capturing() then G.hooks.captured(vk)
 	elseif KEYS[vk] then G.nav(KEYS[vk])
 	elseif vk == G.hooks.get("key_menu") then G.open = false end

@@ -33,7 +33,7 @@ local DEFAULTS = {
 	powers = false, invincible = true, super_hp = false, hp_bar = true, army = true, chatter = true, destruction = true, hud = true, crosshair = true, pose = true,
 	speed = 25, fast_speed = 85, hyper_speed = 220, up_speed = 18, volume = 0.85, laser = 1, fov = 60,
 	punch_force = 150, car_force = 600, throw_speed = 70, explosion = 0, big_explosion = 0,
-	solid = true, fly_pose = 3, super_speed = true, run_speed = 25, units = 1, dial_x = 22, dial_y = 98, dial_size = 100, hp_x = 50, hp_y = 98, hair_color = 2, calls = true, cfg_ver = 7,
+	solid = true, fly_pose = 3, super_speed = true, run_speed = 25, units = 1, dial_x = 98, dial_y = 98, dial_size = 100, hp_x = 22, hp_y = 98, hair_color = 2, calls = true, cfg_ver = 8,
 	auto_menu = false,
 	laser_range = 10000, vehicle = 1,
 	heat_mode = 1, target_who = 1, target_by = 1, auto_lock = 1, language = 1,
@@ -41,6 +41,7 @@ local DEFAULTS = {
 DEFAULTS.hud = false
 local RESET = {[1] = {"explosion", "big_explosion"}}
 RESET[4] = {"dial_x", "dial_y"}
+RESET[7] = {"hp_x", "hp_y", "dial_x", "dial_y"}
 local C = {}
 do
 	local saved = vise.storage.get("cfg")
@@ -1874,16 +1875,28 @@ function S.pad_button(i)
 end
 function S.pad(id)
 	local v = S.pads[id]
-	local i, with = v % 16, v // 16
+	local i, with = Def.pad_parts(v)
 	if i == 0 then return 0, false end
 	if with > 0 then
 		if S.pad_button(with) <= 0.5 then return 0, false end
 	else
-		for _, o in pairs(S.pads) do if o > 16 and o % 16 == i and S.pad_button(o // 16) > 0.5 then return 0, false end end
+		for _, o in pairs(S.pads) do
+			local b, hold = Def.pad_parts(o)
+			if hold > 0 and b == i and S.pad_button(hold) > 0.5 then return 0, false end
+		end
 	end
 	return S.pad_button(i)
 end
 function S.pad_new(id) local _, hit = S.pad(id) return hit end
+function S.menu_pad()
+	if GameMenu.open then S.menu_pad_t = clock end
+	S.pad_foreign = false
+	if clock - (S.menu_pad_t or -99) > 1 or not vise.input.pad_connected() then return 0 end
+	local v, kind = Def.PAD_ON, vise.input.pad_type()
+	for i in ipairs(Def.PAD) do if S.pad_button(i) > 0.5 then v += 2 ^ (i - 1) end end
+	S.pad_foreign = kind ~= "xbox"
+	return v + ((kind == "dualshock" or kind == "dualsense") and Def.PAD_PS or 0) + (S.pad_foreign and Def.PAD_OTHER or 0)
+end
 function S.keep_pad()
 	block("INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY", "INPUT_ENTER", "INPUT_JUMP", "INPUT_RELOAD", "INPUT_COVER",
 		"INPUT_DUCK", "INPUT_OPEN_WHEEL_MENU", "INPUT_LOOK_BEHIND", "INPUT_NEXT_CAMERA")
@@ -2202,6 +2215,7 @@ local function flight(h, dt)
 	if S.dash and not S.dash.v then Moves.reach.forget() end
 	local ahead = f > 0.2 and not S.boost
 	if S.fast_tap then
+		if C.fly_pose == 1 and S.rushed and S.gear < S.GEARS and S.time - S.rush_t >= LAUNCH_S then S.rush_t = S.time end
 		S.gear, S.gear_wait = min(S.gear + 1, S.GEARS), S.time + 1
 	end
 	if ahead then S.gear_wait = 0 elseif S.time >= S.gear_wait then S.gear = 0 end
@@ -2514,7 +2528,7 @@ local function flight(h, dt)
 	end
 	loop("fasterFlight_loop", mode == "hyper", 2)
 	loop("fastFlight_loop", mode == "fast", 0.8)
-	local soft = smooth and not Carry.held and (Poses.flat(state) and (S.pose_state == "launch" and 0.6 or 0.45) or (state == "brake" or state == "brake2") and 0.35
+	local soft = smooth and not Carry.held and (Poses.flat(state) and (S.pose_state == "launch" and (C.fly_pose == 1 and 0.3 or 0.6) or 0.45) or (state == "brake" or state == "brake2") and 0.35
 		or (S.pose_state == "brake" or S.pose_state == "brake2") and 0.6 or state == "launch" and 0.2 or Poses.flat(S.pose_state) and 0.35
 			or (S.pose_state == "laser_fly" or S.pose_state == "laser_blast") and 0.55 or (state == "laser_fly" or state == "laser_blast") and 0.3)
 	set_pose(state, soft or state == "launch" and S.rushed and 0.2 or nil)
@@ -2768,13 +2782,13 @@ vise.on_tick(function(dt)
 	watch_units(h)
 	S.draw = {}
 	S.me_at = coords(h)
-	for _, v in pairs(S.pads) do if v > 0 then S.pad_button(v % 16) if v > 16 then S.pad_button(v // 16) end end end
+	for _, v in pairs(S.pads) do local i, with = Def.pad_parts(v) if i > 0 then S.pad_button(i) end if with > 0 then S.pad_button(with) end end
 	if not S.guard.tick(h, dt, S.guard_hook) then
 		if C.powers then S.was_on = true powers(false) end
 		if S.bridge_on then S.bridge_on = false Bridge.clear(h) end
 		if GameMenu.open then GameMenu.toggle() end
 		S.greet = S.greet and S.time
-		Bridge.menu(h, GameMenu.state(), K.menu, 0)
+		Bridge.menu(h, GameMenu.state(), K.menu, 0, S.menu_pad())
 		return
 	end
 	if S.was_on then S.was_on = nil powers(true) end
@@ -2792,10 +2806,10 @@ vise.on_tick(function(dt)
 	local shown = GameMenu.open
 	GameMenu.tick(shown and Bridge.menu_key(h) or 0)
 	if shown and not GameMenu.open then for _, r in pairs(S.pad_read) do r[2] = false end end
-	if GameMenu.open and Def.PAGES[GameMenu.page].id == "p_pad" then
+	if GameMenu.open and (S.pad_foreign or Def.PAGES[GameMenu.page].id == "p_pad") then
 		S.keep_pad() block("INPUT_ATTACK", "INPUT_AIM", "INPUT_SPRINT")
 	end
-	Bridge.menu(h, GameMenu.state(), K.menu, 0)
+	Bridge.menu(h, GameMenu.state(), K.menu, 0, S.menu_pad())
 	S.fast_tap = pressed(K.fast, true)
 	if S.pad_new("fast") then S.fast_tap = true end
 	if busy() then S.fast_tap = false end
@@ -2986,7 +3000,7 @@ vise.on_tick(function(dt)
 		elseif S.flying then S.beam = nil spd = flight(h, dt)
 		else S.beam = nil spd = ground(h, dt) end
 		S.view_tick(h, dt)
-		for _, v in pairs(S.pads) do if v > 16 and S.pad_button(v // 16) > 0.5 then S.keep_pad() break end end
+		for _, v in pairs(S.pads) do local _, with = Def.pad_parts(v) if with > 0 and S.pad_button(with) > 0.5 then S.keep_pad() break end end
 		local click = pressed(K.punch)
 		if K.punch == 1 then
 			if not S.gun then block("INPUT_ATTACK", "INPUT_MELEE_ATTACK", "INPUT_MELEE_ATTACK_LIGHT", "INPUT_MELEE_ATTACK_HEAVY") end
@@ -3129,7 +3143,7 @@ local function set_key(vk)
 		if Def.pad_ok(vk) then S.give_pad(pad, vk) end
 		return
 	end
-	if vk == 0x1B then return end
+	if vk == 0x1B or vk > 254 then return end
 	S.give_key(id, vk)
 	save_binds()
 end

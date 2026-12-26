@@ -22,7 +22,7 @@ A superhero mod for Grand Theft Auto VI. Single player only. (Up to version 1.1.
 - Up to 6 stars, with tanks, attack helicopters, fighter jets and soldiers beside the police
 - Four poses for fast flight
 - A menu in 13 languages
-- Be invincible, or play with Super HP: 10,000 health, an HP bar and slow healing
+- Be invincible, or play with Super HP: 10,000 health, a health bar beside the map and slow healing
 - Change keys, controller buttons, speeds, forces, field of view and volume in the in-game menu
 
 ## Install
@@ -60,7 +60,7 @@ All of them can be changed in the menu, under Keys.
 | Z | Freelook |
 | W A S D | Move |
 
-Every controller button can be changed too, under Controller. The buttons it comes with are listed in the README.txt of the download.
+Controllers work in the game and in the menu. New in 1.2.2: PlayStation controllers in the menu, with their own button names and the touchpad. Every controller button can be changed too, under Controller. The buttons it comes with are listed in the README.txt of the download.
 
 ## Other mods
 

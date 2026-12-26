@@ -1,8 +1,8 @@
 --!nocheck
 local Bridge = {}
 local NAMES = {"sm_flags", "sm_tx", "sm_ty", "sm_tz", "sm_spd", "sm_val", "sm_ev", "sm_ex", "sm_ey", "sm_ez", "sm_er", "sm_ed",
-	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_key", "sm_fov", "sm_cam", "sm_dial",
-	"sm_gore", "sm_cut", "sm_cutn", "sm_cutr", "sm_sea", "sm_lng", "sm_beam", "sm_shell", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4",
+	"sm_laser", "sm_ver", "sm_menu", "sm_mtop", "sm_mkey", "sm_pick", "sm_pad", "sm_key", "sm_fov", "sm_cam", "sm_dial",
+	"sm_gore", "sm_cut", "sm_cutn", "sm_cutr", "sm_sea", "sm_lng", "sm_beam", "sm_tgt", "sm_shell", "sm_hp", "sm_hpb", "sm_e1", "sm_e2", "sm_e3", "sm_e4", "sm_c1", "sm_c2", "sm_c3", "sm_c4",
 	"sm_ok", "sm_cn", "sm_cv", "sm_ck", "sm_gn", "sm_gv", "sm_gk", "sm_vw",
 	}
 for i = 1, 12 do table.insert(NAMES, "sm_m" .. i) end
@@ -89,11 +89,11 @@ function Bridge.publish(ped, st)
 		set(ped, "sm_ev", ev_n * 256 + e.kind)
 	end
 end
-function Bridge.menu(ped, st, key, pick)
+function Bridge.menu(ped, st, key, pick, pad)
 	register()
 	Bridge.beat = ((Bridge.beat or 0) + 1) % 1000000
 	set(ped, "sm_ver", Bridge.VERSION + Bridge.beat // 5 * 100)
-	set(ped, "sm_mkey", key) set(ped, "sm_pick", pick) set(ped, "sm_mtop", st.top)
+	set(ped, "sm_mkey", key) set(ped, "sm_pick", pick) set(ped, "sm_pad", pad) set(ped, "sm_mtop", st.top)
 	if st.head % 2 == 1 then for i, v in ipairs(st.vals) do set(ped, "sm_m" .. i, v) end end
 	set(ped, "sm_menu", st.head)
 end
