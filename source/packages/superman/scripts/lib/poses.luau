@@ -19,13 +19,13 @@ local STATES = {
 	fast_up = {clip = own("lean_up"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
 	fast_down = {clip = own("lean_down"), flat = true, blend_in = 0.35, blend_out = 0.35, bones = {}},
 	brake = {clip = own("stop"), once = true, blend_in = 0.12, blend_out = 0.35, bones = {}},
-	brake2 = {clip = own("brake2"), rate = LOOP, blend_in = 0.25, blend_out = 0.5, bones = {}},
+	brake2 = {clip = own("brake2"), once = true, blend_in = 0.25, blend_out = 0.5, bones = {}},
 	fight_ahead = {clip = own("fight_ahead"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
 	fight_back = {clip = own("fight_back"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
 	fight_left = {clip = own("fight_left"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
 	fight_right = {clip = own("fight_right"), rate = LOOP, blend_in = 0.4, blend_out = 0.4, bones = {}},
 	strike = {clip = own("strike"), rate = LOOP, blend_in = 0.2, blend_out = 0.3, bones = {}},
-	rise = {clip = own("rise1"), once = true, blend_in = 0.12, blend_out = 0.35, bones = {}},
+	rise = {clip = own("rise1"), once = true, blend_in = 0.22, blend_out = 0.35, bones = {}},
 	roll_right = {clip = own("roll1"), flat = true, once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
 	roll_left = {clip = own("roll2"), flat = true, once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
 	stance = {clip = own("stance"), rate = LOOP, blend_in = 0.35, blend_out = 0.15, bones = {}},
@@ -34,7 +34,7 @@ local STATES = {
 	laser_blast = {clip = own("laser_blast"), rate = LOOP, blend_in = 0.25, blend_out = 0.35, bones = {}},
 	grablaser = {clip = own("grablaser"), flat = true, rate = LOOP, blend_in = 0.2, blend_out = 0.2, bones = {}},
 	fall = {clip = {"gameplay@behaviors@falling@loops", "vertical_up"}, blend_in = 0.3, blend_out = 0.15, bones = {}},
-	land = {clip = own("land"), once = true, blend_in = 0.08, blend_out = 0.30, bones = {}},
+	land = {clip = own("land"), once = true, blend_in = 0.14, blend_out = 0.30, bones = {}},
 	carry = {clip = own("hold2"), rate = LOOP, blend_in = 0.2, bones = {}},
 	throw = {clip = own("throw2"), once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
 	throw_car = {clip = own("heave"), once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
@@ -156,6 +156,14 @@ function Poses.known(state)
 	local ok, got = pcall(vise.anim.dict_exists, STATES[state].clip[1])
 	return not (ok and got == false)
 end
+local function own_loop(c, once) return c ~= nil and not once and string.sub(c[1], 1, 9) == "superman_" end
+local playing_once = false
+-- all our loops are equally long and breathe together: start the next one where this one is, so the change does not show
+local function beat(h, want, once)
+	if not (own_loop(playing, playing_once) and own_loop(want, once)) then return nil end
+	local ok, at = pcall(vise.native.call, "ENTITY::GET_ENTITY_ANIM_CURRENT_TIME", "h,u32,u32->f32", h, vise.joaat(playing[1]), vise.joaat(playing[2]))
+	return ok and type(at) == "number" and at > 0 and at < 1 and at or nil
+end
 function Poses.apply(h, pid, state, blend, phase)
 	current, look = state, {at = look.at}
 	if pose_api and pid then pcall(pose_api.clear, pid) end
@@ -163,15 +171,16 @@ function Poses.apply(h, pid, state, blend, phase)
 	local want = d and d.clip
 	if not (want and playing and want[1] == playing[1] and want[2] == playing[2]) then
 		playing_out = blend and math.max(blend, playing_out) or playing_out
+		local at = h and beat(h, want, d and d.once)
 		stop_clip(h)
 		if want and h then
 			local ok, r = pcall(vise.anim.play, h, want[1], want[2], {loop = not d.once, hold_last_frame = d.once,
-				blend_in = blend or d.blend_in or 0.25, blend_out = d.once and (d.blend_out or 0.25) or 1.5, rate = d.rate, start_phase = phase or d.phase, auto_request = true,
+				blend_in = blend or d.blend_in or 0.25, blend_out = d.once and (d.blend_out or 0.25) or 1.5, rate = d.rate, start_phase = phase or d.phase or at, auto_request = true,
 				ik_flags = vise.anim.ik_flags and vise.anim.ik_flags.DISABLE_LEG_IK or nil})
 			vise.log(string.format("superman: clip %s/%s -> %s %s", want[1], want[2], tostring(ok),
 				type(r) == "table" and tostring(r.status) or tostring(r)))
 			if ok and type(r) == "table" and r.status ~= "unavailable" then
-				playing, playing_out = want, d.blend_out or 0.25
+				playing, playing_out, playing_once = want, d.blend_out or 0.25, d.once == true
 				if string.sub(want[1], 1, 9) == "superman_" then
 					for i = #shown, 1, -1 do if shown[i][1] == want[1] then table.remove(shown, i) end end
 					table.insert(shown, want)
