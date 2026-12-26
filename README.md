@@ -60,7 +60,7 @@ All of them can be changed in the menu, under Keys.
 | Z | Freelook |
 | W A S D | Move |
 
-Every controller button can be changed too, under Controller. The buttons it comes with are listed in the README.txt of the download.
+Change controller bindings under **Controller**. Native DualShock 4 and DualSense controllers use the D-pad to move, Cross to select and Circle to go back. You can bind the touchpad click when VISE exposes it. The default bindings are listed in the README.txt of the download.
 
 ## Other mods
 
