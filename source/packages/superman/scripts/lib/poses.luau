@@ -30,6 +30,8 @@ local STATES = {
 	laser_blast = {clip = own("laser_blast"), rate = LOOP, blend_in = 0.25, blend_out = 0.35, bones = {}},
 	grablaser = {clip = own("grablaser"), flat = true, rate = LOOP, blend_in = 0.2, blend_out = 0.2, bones = {}},
 	fall = {clip = {"gameplay@behaviors@falling@loops", "vertical_up"}, blend_in = 0.3, blend_out = 0.15, bones = {}},
+	dip1 = {clip = own("dip1"), once = true, blend_in = 0.12, blend_out = 0.3, bones = {}},
+	dip2 = {clip = own("dip2"), once = true, blend_in = 0.12, blend_out = 0.35, bones = {}},
 	land = {clip = own("land"), once = true, blend_in = 0.14, blend_out = 0.30, bones = {}},
 	carry = {clip = own("hold2"), rate = LOOP, blend_in = 0.2, bones = {}},
 	throw = {clip = own("throw2"), once = true, blend_in = 0.1, blend_out = 0.3, bones = {}},
@@ -53,6 +55,7 @@ function Poses.flat(state)
 	return d ~= nil and d.flat == true
 end
 Poses.enabled = true
+Poses.tempo = 1
 function Poses.run(v)
 	local ok, there = pcall(vise.anim.has_dict_loaded, "superman_run")
 	local d = STATES.run
@@ -179,7 +182,7 @@ function Poses.apply(h, pid, state, blend, phase)
 		stop_clip(h)
 		if want and h then
 			local ok, r = pcall(vise.anim.play, h, want[1], want[2], {loop = not d.once, hold_last_frame = d.once,
-				blend_in = blend or d.blend_in or 0.25, blend_out = d.once and (d.blend_out or 0.25) or 1.5, rate = d.rate, start_phase = phase or d.phase or at, auto_request = true,
+				blend_in = blend or d.blend_in or 0.25, blend_out = d.once and (d.blend_out or 0.25) or 1.5, rate = d.rate and d.rate * (d.flat and Poses.tempo or 1), start_phase = phase or d.phase or at, auto_request = true,
 				ik_flags = vise.anim.ik_flags and vise.anim.ik_flags.DISABLE_LEG_IK or nil})
 			if not d.cell then vise.log(string.format("superman: clip %s/%s -> %s %s", want[1], want[2], tostring(ok),
 				type(r) == "table" and tostring(r.status) or tostring(r))) end
@@ -194,6 +197,15 @@ function Poses.apply(h, pid, state, blend, phase)
 		end
 	end
 	if d then turns(pid, d.bones, 0) end
+end
+-- hands what he is playing to the next version of the script, which takes it over without starting it again
+function Poses.now() return {state = current, clip = playing, out = playing_out, once = playing_once, flat = Poses.flat(current), cell = current and STATES[current] and STATES[current].cell} end
+function Poses.resume(k)
+	if not (k and k.state and k.clip) then return nil end
+	if k.cell then Poses.cell(k.state, k.flat) end
+	if not STATES[k.state] then return nil end
+	current, playing, playing_out, playing_once = k.state, k.clip, k.out, k.once
+	return k.state
 end
 function Poses.keep(h, t)
 	local d = current and STATES[current]

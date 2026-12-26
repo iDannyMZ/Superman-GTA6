@@ -595,6 +595,12 @@ local function set_pose(state, blend)
 	S.pose_state = state
 	Poses.apply(S.ped, pose_id(S.ped), C.pose and state or nil, blend)
 end
+function S.settle(speed)
+	local pose, secs = S.feel.touch(speed)
+	if not (pose and Poses.there(pose)) then set_pose(nil) return end
+	set_pose(pose)
+	vise.timer.after(secs * 1000, function() if S.pose_state == pose then set_pose(nil) end end)
+end
 function S.smash(p, n, v)
 	local s = clamp(v / 10, 1, 3)
 	if n[3] > 0.7 then FlightFx.land(p, s)
@@ -850,7 +856,7 @@ local function land(h, hard, impact, fall)
 	if S.mode == "hyper" then snd("fasterFlight_fadeoff", 2) snd("supersonicEnd", 1) end
 	loop("fastFlight_loop", false) loop("fasterFlight_loop", false)
 	S.mode = "ground"
-	if coast and coast.held and S.arc then set_pose("fall") elseif not (coast and coast.held) then set_pose(nil) end
+	if coast and coast.held and S.arc then set_pose("fall") elseif not (coast and coast.held) then S.settle(not hard and not Carry.held and not S.over_water and impact or 0) end
 	if coast and coast.held and Poses.flat(was) then coast.flat = true set_pose("hover", S.LOOSEN) end
 	if fall and not (coast.held and (coast.flat or len(S.vel) > S.LIMP_MAX * 1.4)) then S.go_limp(h) end
 	if hard then
@@ -995,7 +1001,8 @@ function S.righted(p, y, r)
 end
 local LIFT_S = 1.5
 S.EASE = 4.5
-S.LIFT = 1.3
+S.feel = require("@/flightfeel")
+S.LIFT = S.feel.TUNE.takeoffSpeed * LIFT_S * 27 / 48      -- height whose push off the ground peaks at takeoffSpeed
 local function take_off(h, from_ground, charged, pose)
 	S.pos = coords(h)
 	if not S.pos then return end
@@ -1013,6 +1020,7 @@ local function take_off(h, from_ground, charged, pose)
 	S.flying, S.mode, S.takeoff_t, S.land_t = true, "hover", S.time, nil
 	S.pitch, S.roll, S.last_yaw, S.hyper, S.gear = 0, 0, nil, false, 0
 	S.rush_t, S.rushed, S.brake_t, S.boost = nil, false, nil, nil
+	S.glide, S.cruise, S.quick = nil, false, false
 	S.under, S.sea = false, nil
 	if S.in_water(h) == true then
 		for _, up in ipairs({2, 10, 40, 150}) do
@@ -1927,6 +1935,11 @@ local function shake(k)
 	local name = vise.joaat(k >= 1 and "MEDIUM_EXPLOSION_SHAKE" or "SMALL_EXPLOSION_SHAKE")
 	nat("CAMERA::SHAKE_GAMEPLAY_CAM", "i32,f32->", name >= 2147483648 and name - 4294967296 or name, 0.25 * k)
 end
+S.rumble = careful("PAD::SET_CONTROL_SHAKE", "i32,i32,i32->")
+function S.tremble(kick)
+	shake(S.feel.TUNE.shake + S.feel.TUNE.shakeKick * kick)
+	S.rumble(0, 220, floor(S.feel.TUNE.rumble * (1 + kick)))
+end
 local FXS = {
 	snd = snd, light = light, kill = kill, push = push, hit = hit,
 	floor = ground_z, flies = S.flies,
@@ -2140,35 +2153,11 @@ function S.damp(v, a, want, w, dt)
 	end
 	return out, acc
 end
-S.GRID = {f = {{-4, 4}, {-2, 2}}, m = {{-2, 2}, {-2, 3}, {-1, 1}}}
-function S.cell_name(kind, c)
-	if kind == "m" then return c[1] == 0 and c[2] == 0 and c[3] == 0 and "" or string.format("m%d%d%d", c[1] + 3, c[2] + 3, c[3] + 2) end
-	local quick = S.hyper and 1 or 0
-	if quick == 0 and c[1] == 0 and c[2] == 0 then return "" end
-	return string.format("f%s%d%d", string.char(95 + 2 * C.fly_pose + quick), c[1] + 5, c[2] + 3)
-end
--- which clip of the flight grid fits how he moves: want is in grid steps, followed by a loose spring so that he swings past and settles. nil: the plain pose
 function S.flow(kind, want, dt)
-	local f = S.sway
-	if not f or f.kind ~= kind or S.time - f.seen > 0.3 then f = {kind = kind, at = {0, 0, 0}, v = {0, 0, 0}, c = {0, 0, 0}, name = "", t = -9} S.sway = f end
-	f.seen, dt = S.time, min(dt, 0.05)
-	for i, lim in ipairs(S.GRID[kind]) do
-		f.v[i] = f.v[i] + ((clamp(want[i], lim[1], lim[2]) - f.at[i]) * 64 - f.v[i] * 8) * dt
-		f.at[i] = f.at[i] + f.v[i] * dt
-		if abs(f.at[i] - f.c[i]) > 0.62 then f.c[i] = clamp(floor(f.at[i] + 0.5), lim[1], lim[2]) end
-	end
-	local name = S.cell_name(kind, f.c)
-	if name ~= f.name and S.time - f.t > 0.12 and (name == "" or Poses.cell(name, kind == "f")) then
-		f.name, f.t = name, S.time
-		for i, lim in ipairs(S.GRID[kind]) do for d = -1, 1, 2 do                 -- have the neighbours ready
-			local c = {f.c[1], f.c[2], f.c[3]}
-			c[i] = clamp(c[i] + d, lim[1], lim[2])
-			local near = S.cell_name(kind, c)
-			if near ~= "" then Poses.cell(near, kind == "f") end
-		end end
-	end
-	return f.name ~= "" and f.name or nil
+	S.sway = S.feel.flow(S.sway, kind, want, dt, S.time, C.fly_pose, S.quick, function(name) return Poses.cell(name, kind == "f") end)
+	return S.sway.name ~= "" and S.sway.name or nil
 end
+function S.steer() return {(S.roll_to or 0) * 4, (S.tilting and S.tilting[1] or 0) * 2 + (S.pitch or 0) * 0.6} end
 function S.drift(v, yaw)
 	local ahead, side = v[2] * cos(yaw) - v[1] * sin(yaw), v[1] * cos(yaw) + v[2] * sin(yaw)
 	local p = S.pitch or 0
@@ -2213,7 +2202,7 @@ function S.fly_cam(h, dir, far)
 	local skip, see = {Anchor.object() or false, Carry.held and Carry.held.e or false}, cam()
 	local keep = S.ray_ok and not S.cast(S.pos, add(S.pos, mul(see, -3.4)), h, skip, 83) and 200000 or 0
 	if not far or S.freelook then return keep > 0 and 501 + keep or 0 end
-	local back, near = 2.5, 0
+	local back, near = S.lens and S.lens.back or 2.5, 0
 	if S.ray_ok then
 		local p = S.cast(S.pos, add(S.pos, mul(dir, -5.5 - back)), h, skip, 81)
 		if p then back, near = clamp(len(sub(p, S.pos)) - 5.5, 0, back), 1 end
@@ -2289,7 +2278,7 @@ local function flight(h, dt)
 	if S.vel ~= S.flown or go or S.boost then S.acc = {0, 0, 0} end
 	if smooth and not (go or S.boost or S.caught) then
 		local v, to = len(S.vel), len(want)
-		S.vel, S.acc = S.damp(S.vel, S.acc, want, fast and to > v and 3 + 3 * v / to or (fast or v > C.speed * 1.2) and 5 + v / 200 or S.EASE, dt)
+		S.vel, S.acc = S.damp(S.vel, S.acc, want, S.feel.vel_rate(fast, f < -0.2, v, to, C.speed, S.EASE), dt)
 	else S.vel = (go or S.boost) and want or lerp(S.vel, want, k) end
 	if S.hulled and (go or ready("hulled", 0.1)) then S.hulled = not go and S.in_body(S.pos, S.hulled) or nil end
 	if S.hulled then S.vel[3] = max(S.vel[3], 3) end
@@ -2471,13 +2460,15 @@ local function flight(h, dt)
 	else mode = "hover" end
 	local was_flat = m == "fast" or m == "hyper"
 	if mode ~= m and not was_flat and mode ~= "fast" and S.time - (S.mode_t or 0) < 0.35 and m ~= "ground" then mode = m end
-	if go then S.brake_t = nil elseif was_flat and mode ~= "fast" and mode ~= "hyper" then
-		S.brake_t, S.brake_hard = S.time, (m == "hyper" or f < -0.2) and Poses.there("brake2")
-	end
+	local quick = fast or S.feel.supersonic(S.quick or false, spd)          -- with the boost held the arms go ahead at once, not only at 65 m/s
+	if quick ~= S.quick then S.quick, S.quick_t = quick, S.time end
+	S.cruise = C.pose and not go and S.feel.cruising(S.cruise or false, spd, dot(rel, dir), S.glide or false)
+	if go or f > 0.2 then S.glide, S.brake_t = nil, nil elseif was_flat and mode ~= "fast" and mode ~= "hyper" then S.glide = true end
+	if S.glide and (f < -0.2 or not S.cruise) then S.brake_t, S.brake_hard, S.glide = S.time, f < -0.2 and Poses.there("brake2"), nil end
 	local thrown = Carry.facing()
 	local dy = (thrown and math.atan2(-thrown[1], thrown[2]) or go and go.yaw or (mode == "hover" or mode == "fly") and not (Carry.held and not Carry.held.ped) and S.lock_yaw() or yaw) - (S.yaw or yaw)
 	if dy > math.pi then dy -= 2 * math.pi elseif dy < -math.pi then dy += 2 * math.pi end
-	S.yaw = (S.yaw or yaw) + dy * min(1, dt * (S.heat and 22 or thrown and 16 or smooth and fast and 7 or 10))
+	S.yaw = (S.yaw or yaw) + dy * S.feel.alpha(S.heat and 22 or thrown and 16 or smooth and fast and S.feel.TUNE.rotSmooth or 10, dt)
 	yaw = S.yaw or yaw
 	local turn = yaw - (S.last_yaw or yaw)
 	if turn > math.pi then turn -= 2 * math.pi elseif turn < -math.pi then turn += 2 * math.pi end
@@ -2506,12 +2497,12 @@ local function flight(h, dt)
 	elseif S.dash and go and not (go.grab or go.door) and go.eta < 0.8 and Poses.there("strike") then state = "strike"
 	elseif launching then state = "launch"
 	elseif mode == "fast" or mode == "hyper" then
-		state = S.barrel() or S.flow("f", {(S.roll_to or 0) * 4, (S.tilting and S.tilting[1] or 0) * 2 + (S.pitch or 0) * 0.6}, dt) or mode
+		state = S.barrel() or S.flow("f", S.steer(), dt) or mode
 	elseif S.heat and Poses.there(C.heat_mode == 3 and "laser_blast" or "laser_fly") then state = C.heat_mode == 3 and "laser_blast" or "laser_fly"
 	elseif S.brake_t and S.brake_hard and S.time - S.brake_t < 1.6 and (spd > 10 or S.time - S.brake_t < 0.6) then state = "brake2"
 	elseif S.brake_t and not S.brake_hard and S.time - S.brake_t < BRAKE_S then state = "brake"
 	elseif S.rose and S.time - S.rose < 1.5 and Poses.there("rise") then state = "rise"
-	else state = mode == "fly" and S.fights(yaw, rel) or S.flow("m", S.drift(rel, yaw), dt) or mode == "fly" and "move" or "hover" end
+	else state = mode == "fly" and S.fights(yaw, rel) or S.cruise and (S.flow("f", S.steer(), dt) or "fast") or S.flow("m", S.drift(rel, yaw), dt) or mode == "fly" and "move" or "hover" end
 	Carry.dragging = state == "drag"
 	S.blood_trail(Carry.dragging and {S.pos[1], S.pos[2], g + 0.03} or nil)
 	loop("drag1", Carry.dragging, 0.8)
@@ -2520,8 +2511,8 @@ local function flight(h, dt)
 	elseif Poses.flat(state) or not C.pose then
 		pitch_to = spd > 4 and math.atan2(S.vel[3], hs) or 0
 		if not C.pose then pitch_to = (pitch_to - 90 * RAD) * clamp(spd / C.speed, 0, 1) end
-		S.turning = lerp({S.turning or 0, 0, 0}, {turn / dt, 0, 0}, 1 - math.exp(-8 * dt))[1]
-		roll_to = smooth and clamp(sd * 0.4 - S.turning * 0.7, -1.35, 1.35) or clamp(-turn / dt * 0.45, -1.2, 1.2)
+		S.turning = lerp({S.turning or 0, 0, 0}, {turn / dt, 0, 0}, S.feel.alpha(S.feel.TUNE.turnSmooth, dt))[1]
+		roll_to = smooth and S.feel.bank(S.turning, sd) or clamp(-turn / dt * 0.45, -1.2, 1.2)
 	else
 		pitch_to, roll_to = state == "launch" and 0 or clamp(math.asin(clamp((thrown or dir)[3], -1, 1)), -80 * RAD, 80 * RAD), 0
 	end
@@ -2529,11 +2520,11 @@ local function flight(h, dt)
 	Carry.leans = C.pose and (thrown or Carry.held and not Carry.held.ped) and true or false
 	if smooth and not Carry.leans then
 		local at = {S.pitch, S.roll or 0, 0}
-		at, S.tilting = S.damp(at, S.tilting or {0, 0, 0}, {pitch_to, roll_to, 0}, S.heat and not Poses.flat(state) and 16 or 7, dt)
+		at, S.tilting = S.damp(at, S.tilting or {0, 0, 0}, {pitch_to, roll_to, 0}, S.heat and not Poses.flat(state) and 16 or S.feel.TUNE.rotSmooth, dt)
 		S.pitch, S.roll = at[1], at[2]
 	else
-		S.pitch += (pitch_to - S.pitch) * min(1, dt * (Carry.leans and 12 or 7))
-		S.roll, S.tilting = (S.roll or 0) + (roll_to - (S.roll or 0)) * min(1, dt * 5), nil
+		S.pitch += (pitch_to - S.pitch) * S.feel.alpha(Carry.leans and 12 or 7, dt)
+		S.roll, S.tilting = (S.roll or 0) + (roll_to - (S.roll or 0)) * S.feel.alpha(5, dt), nil
 	end
 	S.cam_way, S.flown = S.fly_cam(h, dir, smooth and (fast or Poses.flat(state))), S.vel
 	local p, y, r = S.righted(S.pitch, yaw, S.roll)
@@ -2556,10 +2547,12 @@ local function flight(h, dt)
 	end
 	loop("fasterFlight_loop", mode == "hyper", 2)
 	loop("fastFlight_loop", mode == "fast", 0.8)
-	local soft = smooth and not Carry.held and (Poses.flat(state) and (S.pose_state == "launch" and 0.6 or 0.45) or (state == "brake" or state == "brake2") and 0.35
+	local soft = smooth and not Carry.held and (Poses.flat(state) and (S.time - (S.quick_t or -9) < 0.3 and S.feel.TUNE.blendArms or S.pose_state == "launch" and 0.6 or S.feel.TUNE.blendDuration) or (state == "brake" or state == "brake2") and 0.35
 		or (S.pose_state == "brake" or S.pose_state == "brake2") and 0.6 or state == "launch" and 0.2 or Poses.flat(S.pose_state) and 0.35
 			or (S.pose_state == "laser_fly" or S.pose_state == "laser_blast") and 0.55 or (state == "laser_fly" or state == "laser_blast") and 0.3)
-	set_pose(state, state == S.barrel_way and 0.1 or soft or state == "launch" and S.rushed and 0.2 or nil)
+	Poses.tempo = S.feel.tempo(spd)
+	if S.quick and fast and ready("supersonic", 0.2) then S.tremble(S.lens and S.lens.kick or 0) end
+	set_pose(state, state == S.barrel_way and 0.3 or soft or state == "launch" and S.rushed and 0.2 or nil)
 	if there and S.dash and (Anchor.failed() or Anchor.ready() or S.time - (S.takeoff_t or 0) > 1) then
 		S.dash = nil
 		S.vel = add(go.v, mul(rel, 0.2))
@@ -2795,7 +2788,16 @@ vise.on_tick(function(dt)
 		if S.ped == nil and not Bridge.ran(h) then C.powers, S.greet = false, (S.first or C.auto_menu) and S.time or nil end
 		if S.ped == nil and C.powers and Bridge.was_flying(h)
 			and (nat("ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND", "h,b->f32", h, true) or 0) > 3 then
-			vise.timer.after(0, function() if not S.flying then take_off(h, false) end end)
+			vise.timer.after(0, function()
+				if S.flying then return end
+				local k = S.kept
+				S.kept = nil
+				take_off(h, false, nil, k and Poses.resume(k.pose) or nil)
+				if not k then return end
+				S.vel, S.yaw, S.pitch, S.roll, S.hyper, S.gear, S.gear_wait = k.vel, k.yaw, k.pitch, k.roll, k.hyper, k.gear, S.time + 1
+				if k.gear > 0 then S.rush_t, S.rushed = S.time - 1, true end
+				if k.sway then S.sway, k.sway.t, k.sway.seen = k.sway, S.time - 1, S.time end
+			end)
 		elseif S.ped == nil then Anchor.free(h) end
 		S.ped, S.eyes_idx, S.eye_try, S.pose_state, S.eyes_scanned = h, nil, 0, nil, false
 		S.breath = nil
@@ -3131,9 +3133,10 @@ vise.on_tick(function(dt)
 		if C.army and S.six then f += Bridge.ARMY end
 		if (S.wanted or 0) >= 3 then f += Bridge.COPS end
 	local R = S.reserve
+	S.lens = S.feel.view(S.lens, S.flying and len(S.vel) or 0, dt)
 	Bridge.publish(h, {hp = C.hp_bar and not plain and R and 1 + floor(max(R.left, R.hp)) or 0, flags = f, mode = S.flying and S.mode or "ground",
 			target = target, who = marked, caller = S.caller.who, kmh = spd * 3.6, val = charge, laser = C.laser + 100 + 10000 * C.heat_mode,
-		 fov = C.fov, cam = S.flying and S.cam_way or 0, dial = 1 + C.dial_x + 1000 * C.dial_y + 1000000 * C.dial_size, hp_at = 1 + C.hp_x + 1000 * C.hp_y + 1000000 * (C.hair_color - 1)})
+		 fov = min(100, C.fov + (S.lens and S.lens.wide or 0)), cam = S.flying and S.cam_way or 0, dial = 1 + C.dial_x + 1000 * C.dial_y + 1000000 * C.dial_size, hp_at = 1 + C.hp_x + 1000 * C.hp_y + 1000000 * (C.hair_color - 1)})
 	end
 	S.draw.hud = {mode = (S.flying and string.upper(S.mode) or "GROUND") .. (S.freelook and "  FREELOOK" or ""), kmh = floor(spd * 3.6),
 		flare = S.flare and clamp((S.time - S.flare) / 1.5, 0, 1) or nil}
@@ -3320,6 +3323,13 @@ vise.on_tick(function()
 	if valid(S.ped) then Poses.free(S.ped, S.time, not (S.flying or S.coast or Moves.now or S.pose_state or Carry.foot or Carry.held and (Carry.held.swing or Carry.held.act))) end
 	if valid(S.ped) and not S.coast then Poses.keep(S.ped, S.time) end
 end)
+-- saving a script while he flies: the next version goes on with the same speed, turn and clip
+if vise.hot then
+	S.kept = vise.hot.take()
+	vise.hot.keep(function()
+		return S.flying and not Carry.held and {vel = S.vel, yaw = S.yaw, pitch = S.pitch, roll = S.roll or 0, hyper = S.hyper, gear = S.gear, sway = S.sway, pose = Poses.now()} or nil
+	end)
+end
 vise.on_unload(function(reason)
 	S.gore.stop() S.wreck.stop()
 	S.view_off()
@@ -3339,6 +3349,6 @@ vise.on_unload(function(reason)
 	if reason ~= "reload" or not S.flying then Anchor.cleanup() end
 	if C.powers then protect(h, false) S.toughen(h, false) end
 	if S.breath then S.breathe(h, 30.0) end
-	Poses.apply(h, pose_id(h), nil)
+	if reason ~= "reload" or not S.flying or not vise.hot then Poses.apply(h, pose_id(h), nil) end
 end)
 vise.log("superman: loaded; M opens the menu")
