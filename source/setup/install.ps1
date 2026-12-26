@@ -1,4 +1,4 @@
-# Installs (or with -Remove takes out) SuperGTA v1.2.3 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
+# Installs (or with -Remove takes out) SuperGTA v1.2.4 by DannyMZ. INSTALL.cmd and REMOVE.cmd start it; you can read here all it does.
 # It goes on the internet for nothing, needs no administrator, and changes nothing outside the folder of the program that runs the game.
 #   -Folder  that folder, or a program in it (without: it is looked for)     -Yes  ask nothing (for tests)
 param([string]$Folder = '', [switch]$Remove, [switch]$Yes)
@@ -194,7 +194,7 @@ function Install-Mod([string]$dir) {
 
 # ---- start
 Write-Host ''
-Say 'SuperGTA v1.2.3 by DannyMZ' 'Cyan'
+Say 'SuperGTA v1.2.4 by DannyMZ' 'Cyan'
 Write-Host ''
 try {
     if (-not $Remove -and -not ((Test-Dir "$here\packages\superman") -and (Test-Dir "$here\mods\stream\superman"))) { Stop-Here "The mod's folders are not beside INSTALL.cmd. Unpack the whole download (right click on it, Extract all), then start INSTALL.cmd in the new folder." }
